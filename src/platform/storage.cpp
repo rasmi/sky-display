@@ -7,7 +7,7 @@ namespace storage {
 namespace {
 Preferences g_prefs;
 // Bump when Settings changes layout; stored settings then fall back to defaults.
-const uint32_t kSettingsVersion = 1;
+const uint32_t kSettingsVersion = 2;
 }  // namespace
 
 void begin() { g_prefs.begin("sky", false); }

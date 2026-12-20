@@ -31,7 +31,7 @@ struct Settings {
 
   // Moon face.
   bool moon_north_up = false;    // false: tilted as in your sky
-  bool moon_ring = true;
+  bool moon_ring = false;        // text ring near the rim; off lets the Moon fill the screen
   uint8_t earthshine = 60;       // 0..100
 
   // Sky face.
@@ -40,6 +40,7 @@ struct Settings {
   bool const_lines = true;
   bool const_names = false;
   bool star_names = true;
+  bool sky_compass = false;      // N/E/S/W letters around the rim; off lets the chart fill the screen
 };
 
 }  // namespace sky

@@ -12,14 +12,17 @@ namespace {
 const int kCx = 233, kCy = 233;
 }
 
-float moon_face_radius(const MoonInfo &m) { return (float)(172.0 * 384400.0 / m.dist_km); }
+float moon_face_radius(const MoonInfo &m, const Settings &s) {
+  // 229 px keeps the limb on screen when the pixel shift moves the image by 4 px.
+  return s.moon_ring ? (float)(172.0 * 384400.0 / m.dist_km) : 229.0f;
+}
 
 void draw_moon_base(Framebuffer &fb, const MoonInfo &m, const Settings &s) {
   fb.clear();
   MoonStyle st;
   st.north_up = s.moon_north_up;
   st.earthshine = s.earthshine / 100.0f;
-  render_moon(fb, kCx, kCy, moon_face_radius(m), m, st);
+  render_moon(fb, kCx, kCy, moon_face_radius(m, s), m, st);
 }
 
 int moon_messages(const MoonInfo &m, const Settings &s, char out[][64], int max) {

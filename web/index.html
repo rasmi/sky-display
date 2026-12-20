@@ -82,7 +82,7 @@
   <h2>Moon</h2>
   <div class="card">
     <div class="row"><span>Orientation</span><select id="moon_north_up" data-bool><option value="false">As in your sky</option><option value="true">North up</option></select></div>
-    <div class="row"><span>Text around the rim</span><input type="checkbox" id="moon_ring"></div>
+    <div class="row"><span>Text around the rim<small>Off lets the Moon fill the screen</small></span><input type="checkbox" id="moon_ring"></div>
     <div class="row"><span>Earthshine <small id="earthshine_v"></small></span><input type="range" id="earthshine" data-num min="0" max="100"></div>
   </div>
 
@@ -91,6 +91,7 @@
     <div class="row"><span>The screen faces<small>The chart's bottom edge matches this horizon</small></span>
       <select id="facing_az" data-num><option value="0">North</option><option value="45">Northeast</option><option value="90">East</option><option value="135">Southeast</option><option value="180">South</option><option value="225">Southwest</option><option value="270">West</option><option value="315">Northwest</option></select></div>
     <div class="row"><span>Faintest stars <small id="mag_limit_v"></small></span><input type="range" id="mag_limit" data-num min="2" max="6" step="0.5"></div>
+    <div class="row"><span>Compass letters around the rim<small>Off lets the chart fill the screen</small></span><input type="checkbox" id="sky_compass"></div>
     <div class="row"><span>Constellation lines</span><input type="checkbox" id="const_lines"></div>
     <div class="row"><span>Constellation names</span><input type="checkbox" id="const_names"></div>
     <div class="row"><span>Bright star names</span><input type="checkbox" id="star_names"></div>
@@ -114,7 +115,7 @@
 const $ = id => document.getElementById(id);
 let S = {};
 const plainKeys = ['face_mode','rotate_min','view_secs','clock24','bright_day','bright_night','off_start','off_end','red_mode',
-                   'moon_north_up','moon_ring','earthshine','facing_az','mag_limit','const_lines','const_names','star_names'];
+                   'moon_north_up','moon_ring','earthshine','facing_az','mag_limit','const_lines','const_names','star_names','sky_compass'];
 
 function toast(t = 'Saved') { const s = $('saved'); s.textContent = t; s.classList.add('show'); setTimeout(() => s.classList.remove('show'), 1400); }
 async function api(path, body) {

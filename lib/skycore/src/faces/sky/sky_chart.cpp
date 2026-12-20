@@ -11,7 +11,10 @@ namespace sky {
 
 namespace {
 
-const float kCx = 233, kCy = 233, kHorizon = 211;
+const float kCx = 233, kCy = 233;
+// Horizon radius: smaller when the compass letters need the rim, otherwise nearly the whole
+// screen (leaving room for the pixel shift).
+float g_horizon = 229;
 
 struct Proj {
   float sinF, cosF;
@@ -20,7 +23,7 @@ struct Proj {
     if (hz < -0.02f) return false;
     float rho = sqrtf(hx * hx + hy * hy);
     float zd = atan2f(rho, hz);                  // zenith distance, radians
-    float r = kHorizon * zd / (float)(M_PI / 2);
+    float r = g_horizon * zd / (float)(M_PI / 2);
     float ca = rho > 1e-6f ? hx / rho : 1, sa = rho > 1e-6f ? -hy / rho : 0;   // cos/sin azimuth
     float s = sa * cosF - ca * sinF;             // sin(A - F)
     float c = ca * cosF + sa * sinF;             // cos(A - F)
@@ -53,7 +56,7 @@ struct Labels {
     for (int i = 0; i < n; i++)
       if (r.x0 < used[i].x1 && r.x1 > used[i].x0 && r.y0 < used[i].y1 && r.y1 > used[i].y0) return false;
     float dx = (r.x0 + r.x1) / 2.0f - kCx, dy = (r.y0 + r.y1) / 2.0f - kCy;
-    return sqrtf(dx * dx + dy * dy) < kHorizon - 8;
+    return sqrtf(dx * dx + dy * dy) < g_horizon - 8;
   }
   void add(const Rect &r) { if (n < 48) used[n++] = r; }
   // Put a label beside a point, trying right, left, above and below.
@@ -91,6 +94,7 @@ Rgb planet_colour(astro_body_t body) {
 
 void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settings &s, bool preview) {
   fb.clear();
+  g_horizon = s.sky_compass ? 211 : 229;
   Proj pj;
   pj.sinF = (float)sin(s.facing_az * kDeg);
   pj.cosF = (float)cos(s.facing_az * kDeg);
@@ -101,11 +105,11 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
   tw = tw < 0 ? 0 : (tw > 1 ? 1 : tw);
   Rgb centre = mix(Rgb(0, 0, 0), Rgb(18, 40, 92), tw * tw);
   Rgb edge = mix(Rgb(4, 7, 16), Rgb(40, 70, 130), tw * tw);
-  fill_disc_gradient(fb, kCx, kCy, kHorizon, centre, edge);
-  stroke_circle(fb, kCx, kCy, kHorizon, 1.2f, Rgb(70, 85, 115), 255);
+  fill_disc_gradient(fb, kCx, kCy, g_horizon, centre, edge);
+  stroke_circle(fb, kCx, kCy, g_horizon, 1.2f, Rgb(70, 85, 115), 255);
   // Altitude rings at 30 and 60 degrees, very faint.
-  stroke_circle(fb, kCx, kCy, kHorizon * 2 / 3.0f, 1.0f, Rgb(40, 50, 70), 90);
-  stroke_circle(fb, kCx, kCy, kHorizon / 3.0f, 1.0f, Rgb(40, 50, 70), 90);
+  stroke_circle(fb, kCx, kCy, g_horizon * 2 / 3.0f, 1.0f, Rgb(40, 50, 70), 90);
+  stroke_circle(fb, kCx, kCy, g_horizon / 3.0f, 1.0f, Rgb(40, 50, 70), 90);
 
   Mat3 m = eqj_to_hor(t, obs);
   auto hor = [&](const int16_t *v, float &x, float &y, float &z) {
@@ -222,6 +226,7 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
 
   // Compass letters around the rim; the bottom of the circle is the direction the screen faces.
   const char *dirs[4] = {"N", "E", "S", "W"};
+  if (s.sky_compass) {
   for (int i = 0; i < 4; i++) {
     double a = i * 90.0 - s.facing_az;    // azimuth relative to the facing direction
     double screen = fmod(180.0 - a + 720.0, 360.0);   // clockwise from the top of the screen
@@ -233,8 +238,9 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
     double a = 45 + i * 90.0 - s.facing_az;
     double screen = fmod(180.0 - a + 720.0, 360.0) * kDeg;
     float sx = (float)sin(screen), sy = (float)-cos(screen);
-    line(fb, kCx + sx * (kHorizon + 5), kCy + sy * (kHorizon + 5), kCx + sx * (kHorizon + 11), kCy + sy * (kHorizon + 11),
+    line(fb, kCx + sx * (g_horizon + 5), kCy + sy * (g_horizon + 5), kCx + sx * (g_horizon + 11), kCy + sy * (g_horizon + 11),
          Rgb(110, 120, 140), 200);
+  }
   }
 
   if (preview) {

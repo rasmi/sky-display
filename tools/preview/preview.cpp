@@ -92,6 +92,8 @@ int main(int argc, char **argv) {
     else if (k == "--root") root = v;
     else if (k == "--clock24") s.clock24 = atoi(v) != 0;
     else if (k == "--names") s.const_names = atoi(v) != 0;
+    else if (k == "--ring") s.moon_ring = atoi(v) != 0;
+    else if (k == "--compass") s.sky_compass = atoi(v) != 0;
     else { fprintf(stderr, "unknown option %s\n", k.c_str()); return 1; }
   }
   if (!posix_tz_for(s.tz_name)) {
