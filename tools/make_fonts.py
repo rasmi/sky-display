@@ -3,7 +3,7 @@
 
 Input:  assets/source/fonts/Inter-Variable.ttf
 Output: assets/generated/fonts.h  (FONT_S, FONT_M, FONT_L, FONT_XL)
-Run from the repository root:  python3 tools/make_fonts.py
+Run from the repository root:  uv run python tools/make_fonts.py
 """
 import os
 from PIL import Image, ImageDraw, ImageFont

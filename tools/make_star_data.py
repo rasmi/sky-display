@@ -7,7 +7,7 @@ Output:  assets/generated/sky_data.h
 
 Every position is stored as a J2000 unit vector scaled to int16 (x toward RA 0h,
 z toward the north celestial pole), so the device only has to rotate vectors.
-Run from the repository root:  python3 tools/make_star_data.py
+Run from the repository root:  uv run python tools/make_star_data.py
 """
 import json
 import math

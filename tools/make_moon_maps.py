@@ -10,7 +10,7 @@ Outputs (equirectangular, 0 deg longitude in the centre column, north up):
   assets/generated/moon_slope.bin    W*H*2 int8, (east, north) surface slope * SLOPE_SCALE
   assets/generated/moon_maps.h       sizes and scale constants
 
-Run from the repository root:  python3 tools/make_moon_maps.py
+Run from the repository root:  uv run python tools/make_moon_maps.py
 """
 import os
 import numpy as np

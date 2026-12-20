@@ -1,7 +1,7 @@
 """Gzip the web pages into a C header before each firmware build.
 
 Used by PlatformIO (extra_scripts = pre:tools/embed_web.py) and runnable on its own:
-    python3 tools/embed_web.py
+    uv run python tools/embed_web.py
 Writes src/platform/web_index_gz.h (ignored by git).
 """
 import gzip

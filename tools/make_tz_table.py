@@ -3,7 +3,7 @@
 
 Input:  assets/source/tz/zones.json
 Output: assets/generated/tz_table.h  (sorted by name for binary search)
-Run from the repository root:  python3 tools/make_tz_table.py
+Run from the repository root:  uv run python tools/make_tz_table.py
 """
 import json
 import os

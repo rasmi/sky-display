@@ -27,13 +27,16 @@ The whole image shifts by a few pixels every three minutes to spread AMOLED wear
 
 ## Building
 
-Requires [PlatformIO](https://platformio.org/) (`pip install platformio`).
+Python tools (PlatformIO and the asset scripts) run in a project-local environment managed by [uv](https://docs.astral.sh/uv/). `pyproject.toml` and `uv.lock` pin them; nothing is installed globally.
 
 ```sh
-pio run                    # build
-pio run -t upload          # flash over USB
-pio device monitor         # serial log at 115200
+uv sync                        # create .venv with PlatformIO, numpy and Pillow
+uv run pio run                 # build
+uv run pio run -t upload       # flash over USB
+uv run pio device monitor      # serial log at 115200
 ```
+
+If the upload cannot connect, hold BOOT, tap RST, release BOOT, and run the upload again; press RST afterwards to start the new firmware.
 
 Later updates can be installed from the settings page: upload `.pio/build/amoled175/firmware.bin`.
 
@@ -56,11 +59,10 @@ Options: `--facing <degrees>`, `--clock24 1`, `--names 1` (constellation names),
 The files in `assets/generated/` are committed. Rebuild them after changing a source file or a tool:
 
 ```sh
-pip install numpy pillow
-python3 tools/make_moon_maps.py    # NASA maps -> moon_albedo.bin, moon_slope.bin
-python3 tools/make_star_data.py    # d3-celestial -> sky_data.h
-python3 tools/make_fonts.py        # Inter -> fonts.h
-python3 tools/make_tz_table.py     # time zone table -> tz_table.h
+uv run python tools/make_moon_maps.py    # NASA maps -> moon_albedo.bin, moon_slope.bin
+uv run python tools/make_star_data.py    # d3-celestial -> sky_data.h
+uv run python tools/make_fonts.py        # Inter -> fonts.h
+uv run python tools/make_tz_table.py     # time zone table -> tz_table.h
 ```
 
 `tools/embed_web.py` gzips `web/` into the firmware on every build.

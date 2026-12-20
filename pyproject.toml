@@ -1,0 +1,15 @@
+[project]
+name = "sky-display"
+version = "0.1.0"
+description = "Build tools for the moon and night sky display firmware (PlatformIO and asset scripts)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "platformio>=6.1.18",
+    "numpy>=2.0",
+    "pillow>=11.0",
+]
+
+[tool.uv]
+package = false
