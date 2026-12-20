@@ -27,29 +27,27 @@ The whole image shifts by a few pixels every three minutes to spread AMOLED wear
 
 ## Building
 
-Python tools (PlatformIO and the asset scripts) run in a project-local environment managed by [uv](https://docs.astral.sh/uv/). `pyproject.toml` and `uv.lock` pin them; nothing is installed globally.
+The `./dev` script does everything. It needs [uv](https://docs.astral.sh/uv/) (`brew install uv`), which keeps PlatformIO, numpy and Pillow in a project-local environment pinned by `pyproject.toml` and `uv.lock`; nothing is installed globally.
 
 ```sh
-uv sync                        # create .venv with PlatformIO, numpy and Pillow
-uv run pio run                 # build
-uv run pio run -t upload       # flash over USB
-uv run pio device monitor      # serial log at 115200
+./dev flash            # build, flash over USB, then show the serial log
+./dev update           # build and install over Wi-Fi (or: ./dev update 192.168.1.42)
+./dev build            # build only
+./dev monitor          # serial log at 115200
+./dev preview          # render every screen to preview-out/
+./dev assets           # regenerate assets/generated
 ```
 
-If the upload cannot connect, hold BOOT, tap RST, release BOOT, and run the upload again; press RST afterwards to start the new firmware.
+If a USB flash cannot connect, `./dev flash` prints how to put the board in download mode (hold BOOT, tap RST, release BOOT).
 
-Later updates can be installed from the settings page: upload `.pio/build/amoled175/firmware.bin`.
-
-The project uses PlatformIO's `espressif32@9.0.0` platform (Arduino core 4) and Arduino_GFX 1.7.0's CO5300 driver.
+The underlying commands are `uv run pio run`, `uv run pio run -t upload` and `uv run pio device monitor`. The project uses PlatformIO's `espressif32@9.0.0` platform (Arduino core 4) and Arduino_GFX 1.7.0's CO5300 driver.
 
 ### Desktop preview
 
 The renderer, sky chart, text, astronomy and scheduling code in `lib/skycore` is plain C++ and also builds on a desktop. The preview tool writes a PNG of every screen for any time and place:
 
 ```sh
-make -C tools/preview
-tools/preview/build/preview --time 2026-12-21T03:00:00Z --lat 40.71 --lon -74.01 \
-    --tz America/New_York --out preview-out
+./dev preview --time 2026-12-21T03:00:00Z --lat 40.71 --lon -74.01 --tz America/New_York
 ```
 
 Options: `--facing <degrees>`, `--clock24 1`, `--names 1` (constellation names), `--ring 1` (Moon text ring), `--compass 1` (compass letters), `--labels 1` (chart labels), `--lines 0` (no constellation lines).
@@ -59,11 +57,10 @@ Options: `--facing <degrees>`, `--clock24 1`, `--names 1` (constellation names),
 The files in `assets/generated/` are committed. Rebuild them after changing a source file or a tool:
 
 ```sh
-uv run python tools/make_moon_maps.py    # NASA maps -> moon_albedo.bin, moon_slope.bin
-uv run python tools/make_star_data.py    # d3-celestial -> sky_data.h
-uv run python tools/make_fonts.py        # Inter -> fonts.h
-uv run python tools/make_tz_table.py     # time zone table -> tz_table.h
+./dev assets
 ```
+
+That runs `tools/make_moon_maps.py` (NASA maps to `moon_albedo.bin` and `moon_slope.bin`), `make_star_data.py` (d3-celestial to `sky_data.h`), `make_fonts.py` (Inter to `fonts.h`) and `make_tz_table.py` (`tz_table.h`).
 
 `tools/embed_web.py` gzips `web/` into the firmware on every build.
 

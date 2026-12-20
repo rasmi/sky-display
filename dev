@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Helper for building, flashing and previewing the sky display.
+#
+#   ./dev flash            build, flash over USB, then show the serial log
+#   ./dev update [host]    build and install over Wi-Fi (default host: moon.local)
+#   ./dev build            build the firmware only
+#   ./dev monitor          show the serial log
+#   ./dev preview [args]   render every screen to PNGs (args go to the preview tool)
+#   ./dev assets           regenerate assets/generated from assets/source
+#   ./dev setup            create the local Python environment (done automatically)
+#
+# Python tools run in a project-local environment managed by uv.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+FIRMWARE=.pio/build/amoled175/firmware.bin
+
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
+need_uv() {
+  command -v uv >/dev/null 2>&1 && return
+  die "uv is not installed. Install it with:  brew install uv
+(or: curl -LsSf https://astral.sh/uv/install.sh | sh), then run this again."
+}
+
+setup() {
+  need_uv
+  uv sync --quiet
+}
+
+build() {
+  setup
+  say "Building firmware"
+  uv run pio run
+}
+
+monitor() {
+  setup
+  say "Serial log (Ctrl+C to quit)"
+  uv run pio device monitor
+}
+
+flash() {
+  build
+  say "Flashing over USB"
+  if ! uv run pio run -t upload; then
+    cat >&2 <<'MSG'
+
+The upload could not reach the board. Put it in download mode and try again:
+  1. Hold the BOOT button.
+  2. Tap the RST button.
+  3. Release BOOT, then run ./dev flash again.
+Also check the cable carries data (some USB-C cables only charge).
+After a download-mode flash, press RST to start the new firmware.
+MSG
+    exit 1
+  fi
+  monitor
+}
+
+update() {
+  local host="${1:-moon.local}"
+  build
+  local size
+  size=$(wc -c < "$FIRMWARE" | tr -d ' ')
+  say "Installing over Wi-Fi on http://$host/ ($size bytes)"
+  curl --fail-with-body --progress-bar -H "X-Firmware-Size: $size" \
+       -F "firmware=@$FIRMWARE;type=application/octet-stream" "http://$host/update" \
+    || die "Update failed. Check the display is on the same Wi-Fi, or pass its IP: ./dev update 192.168.1.42"
+  echo
+  say "Done. The display is restarting."
+}
+
+preview() {
+  say "Building the preview tool"
+  make -s -C tools/preview
+  mkdir -p preview-out
+  tools/preview/build/preview --out preview-out "$@"
+  if [[ "$(uname)" == "Darwin" ]]; then open preview-out; fi
+}
+
+assets() {
+  setup
+  say "Regenerating assets"
+  uv run python tools/make_moon_maps.py
+  uv run python tools/make_star_data.py
+  uv run python tools/make_fonts.py
+  uv run python tools/make_tz_table.py
+}
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
+
+cmd="${1:-help}"
+shift || true
+case "$cmd" in
+  flash) flash ;;
+  update) update "$@" ;;
+  build) build ;;
+  monitor) monitor ;;
+  preview) preview "$@" ;;
+  assets) assets ;;
+  setup) setup; say "Environment ready" ;;
+  help|-h|--help) usage ;;
+  *) usage; exit 1 ;;
+esac
