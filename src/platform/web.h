@@ -15,7 +15,8 @@ struct Hooks {
   std::function<void(JsonObject)> fill_status;
   std::function<bool()> locate;                         // IP lookup now
   std::function<void(const String &)> action;           // "next", "moon", "sky", "auto", "link"
-  std::function<void(const String &, const String &)> join_wifi;
+  std::function<void(const String &, const String &)> join_wifi;   // try a network, save it if it works
+  std::function<void(JsonObject)> wifi_status;          // how that attempt is going
   std::function<void()> forget_wifi;
   std::function<void(int percent)> ota_progress;        // -1 on failure
 };

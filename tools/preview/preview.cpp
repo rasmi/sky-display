@@ -164,6 +164,10 @@ int main(int argc, char **argv) {
   // Setup screens.
   draw_setup_wifi(fb, "MoonDisplay-7F3A", "k4pr9xmt");
   save(fb, "setup_wifi.png");
+  draw_setup_wifi(fb, "MoonDisplay-7F3A", "k4pr9xmt", "Wrong password");
+  save(fb, "setup_wifi_error.png");
+  draw_progress(fb, "Joining Wi-Fi", 0.4f, "Apollo Home 5G");
+  save(fb, "joining_wifi.png");
   draw_setup_link(fb, "http://192.168.1.42/", "moon.local");
   save(fb, "setup_link.png");
   return 0;

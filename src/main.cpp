@@ -7,6 +7,7 @@
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <esp_mac.h>
 #include <esp_sntp.h>
 
 #include "app/app.h"
@@ -43,7 +44,9 @@ const uint32_t kLinkShowMs = 5 * 60 * 1000;
 const int kQuickBootsToReset = 3;
 const uint32_t kQuickBootMs = 8000;
 
-enum class Screen { None, SetupWifi, Connecting, NoWifi, Link, WaitTime, App, Message, Ota };
+const uint32_t kSavedRetryMs = 60000;   // after the saved network failed, try it again this often
+
+enum class Screen { None, SetupWifi, Connecting, Link, WaitTime, App, Message, Ota };
 
 sky::App app;
 sky::Settings settings;
@@ -56,7 +59,19 @@ bool have_creds = false;
 bool ap_running = false;
 bool connected = false;
 bool ntp_synced = false;
-uint32_t connect_started = 0;
+
+// Joining a network. The setup page's network is tried while the hotspot stays up, and saved only
+// once it works, so a wrong password is reported instead of silently saved.
+enum class Join { Idle, Trying, Ok, Failed };
+Join join_state = Join::Idle;
+bool join_is_test = false;   // a network typed on the setup page, not the saved one
+char join_ssid[33], join_pass[65];
+uint32_t join_started = 0, join_retry_at = 0, saved_retry_at = 0;
+int join_attempts = 0;
+char join_error[40] = "", join_detail[120] = "", join_error_ssid[33] = "";
+volatile uint8_t sta_reason = 0;   // set by the Wi-Fi event task
+volatile bool sta_dropped = false;
+uint32_t screen_drawn_at = 0;
 uint32_t link_until = 0;
 uint32_t message_until = 0;
 char message_title[40], message_detail[64];
@@ -114,6 +129,124 @@ bool locate_now() {
   apply_settings(s, true);
   located = true;
   return true;
+}
+
+void start_hotspot();
+
+enum class Why { Other, Password, NotFound };
+
+Why classify(uint8_t reason) {
+  switch (reason) {
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_802_1X_AUTH_FAILED:
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT: return Why::Password;
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD: return Why::NotFound;
+    default: return Why::Other;
+  }
+}
+
+void join_start(const char *ssid, const char *pass, bool test) {
+  snprintf(join_ssid, sizeof join_ssid, "%s", ssid);
+  snprintf(join_pass, sizeof join_pass, "%s", pass);
+  join_is_test = test;
+  join_state = Join::Trying;
+  join_attempts = 1;
+  join_started = millis();
+  join_retry_at = 0;
+  sta_reason = 0;
+  sta_dropped = false;
+  WiFi.setAutoReconnect(false);   // retries are counted here, to tell why it fails
+  if (ap_running) WiFi.mode(WIFI_AP_STA);
+  WiFi.begin(join_ssid, join_pass);
+  Serial.printf("Joining %s\n", join_ssid);
+  screen = Screen::None;
+}
+
+void join_fail(uint8_t reason) {
+  WiFi.disconnect();   // stop trying; the hotspot stays up
+  Why why = classify(reason);
+  snprintf(join_error_ssid, sizeof join_error_ssid, "%s", join_ssid);
+  if (why == Why::Password) {
+    snprintf(join_error, sizeof join_error, "Wrong password");
+    snprintf(join_detail, sizeof join_detail, "Check the password for %s and try again.", join_ssid);
+  } else if (why == Why::NotFound) {
+    snprintf(join_error, sizeof join_error, "Network not found");
+    snprintf(join_detail, sizeof join_detail,
+             "Could not find %s. Check the name; the display only works with 2.4 GHz Wi-Fi.", join_ssid);
+  } else {
+    snprintf(join_error, sizeof join_error, "Could not connect");
+    snprintf(join_detail, sizeof join_detail,
+             "%s did not answer. Move the display closer to the router and try again.", join_ssid);
+  }
+  Serial.printf("Could not join %s: %s (reason %d)\n", join_ssid, join_error, reason);
+  join_state = Join::Failed;
+  screen = Screen::None;   // redraw with the error
+  if (!join_is_test) {
+    // The saved network failed at start-up: open the hotspot so it can be changed, and keep
+    // trying the saved one now and then in case the router was just down.
+    if (!ap_running) start_hotspot();
+    saved_retry_at = millis() + kSavedRetryMs;
+  }
+}
+
+void join_poll(uint32_t ms) {
+  bool dropped = sta_dropped;
+  sta_dropped = false;
+  if (join_state != Join::Trying) return;
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.printf("Joined %s\n", join_ssid);
+    join_error[0] = 0;
+    if (join_is_test) {
+      // Save it and restart into normal mode a few seconds later, so the setup page can see it worked.
+      join_state = Join::Ok;
+      storage::save_wifi(join_ssid, join_pass);
+      show_message("Connected", join_ssid, 10000);
+      restart_soon(5000);
+    } else {
+      join_state = Join::Idle;
+      WiFi.setAutoReconnect(true);
+    }
+    return;
+  }
+  if (dropped) {
+    uint8_t reason = sta_reason;
+    Why why = classify(reason);
+    if ((why == Why::Password && join_attempts >= 2) || (why == Why::NotFound && join_attempts >= 3)) {
+      join_fail(reason);
+      return;
+    }
+    join_retry_at = ms + 1000;
+  }
+  if (ms - join_started > kConnectTimeoutMs) {
+    join_fail(sta_reason);
+    return;
+  }
+  if (join_retry_at && (int32_t)(ms - join_retry_at) >= 0) {
+    join_retry_at = 0;
+    join_attempts++;
+    WiFi.disconnect();   // the driver may still be mid-attempt; start clean
+    WiFi.begin(join_ssid, join_pass);
+  }
+}
+
+void fill_wifi_status(JsonObject o) {
+  static const char *names[] = {"idle", "trying", "ok", "failed"};
+  o["state"] = names[(int)join_state];
+  o["test"] = join_is_test;
+  o["ssid"] = join_state == Join::Failed ? join_error_ssid : join_ssid;
+  if (join_state == Join::Failed) {
+    o["error"] = join_error;
+    o["detail"] = join_detail;
+  }
+  if (join_state == Join::Trying) o["elapsed_ms"] = millis() - join_started;
+  o["timeout_ms"] = kConnectTimeoutMs;
+  if (join_state == Join::Ok) o["ip"] = WiFi.localIP().toString();
 }
 
 void start_hotspot() {
@@ -195,10 +328,10 @@ void setup_web() {
   h.locate = locate_now;
   h.action = do_action;
   h.join_wifi = [](const String &ssid, const String &pass) {
-    storage::save_wifi(ssid.c_str(), pass.c_str());
-    show_message("Joining Wi-Fi", ssid.c_str(), 10000);
-    restart_soon(1500);
+    message_until = 0;
+    join_start(ssid.c_str(), pass.c_str(), true);
   };
+  h.wifi_status = fill_wifi_status;
   h.forget_wifi = [] {
     storage::forget_wifi();
     show_message("Wi-Fi forgotten", "Restarting", 10000);
@@ -220,7 +353,7 @@ void setup_web() {
 
 void make_hotspot_credentials() {
   uint8_t mac[6];
-  WiFi.macAddress(mac);
+  esp_efuse_mac_get_default(mac);   // the factory MAC: readable whatever state Wi-Fi is in
   snprintf(ap_ssid, sizeof ap_ssid, "MoonDisplay-%02X%02X", mac[4], mac[5]);
   const char *alphabet = "abcdefghjkmnpqrstuvwxyz23456789";   // no look-alike characters
   for (int i = 0; i < 8; i++) ap_pass[i] = alphabet[esp_random() % 31];
@@ -230,10 +363,9 @@ void make_hotspot_credentials() {
 void draw_screen(Screen s) {
   char url[40];
   switch (s) {
-    case Screen::SetupWifi: sky::draw_setup_wifi(frame, ap_ssid, ap_pass); break;
-    case Screen::Connecting: sky::draw_message(frame, "Connecting", sta_ssid); break;
-    case Screen::NoWifi:
-      sky::draw_message(frame, "No Wi-Fi", "Press reset 3 times to set up");
+    case Screen::SetupWifi: sky::draw_setup_wifi(frame, ap_ssid, ap_pass, join_error); break;
+    case Screen::Connecting:
+      sky::draw_progress(frame, "Joining Wi-Fi", (millis() - join_started) / (float)kConnectTimeoutMs, join_ssid);
       break;
     case Screen::Link:
       snprintf(url, sizeof url, "http://%s/", WiFi.localIP().toString().c_str());
@@ -290,13 +422,20 @@ void setup() {
   // Wi-Fi must be started before anything opens a socket (the web server, mDNS), and before
   // the MAC address used in the hotspot name can be read.
   WiFi.setHostname(kHostName);
+  WiFi.setMinSecurity(WIFI_AUTH_OPEN);   // also join open and WPA networks, not only WPA2 and up
+  WiFi.onEvent(
+      [](arduino_event_id_t, arduino_event_info_t info) {
+        uint8_t reason = info.wifi_sta_disconnected.reason;
+        if (reason == WIFI_REASON_ASSOC_LEAVE) return;   // we disconnected on purpose
+        sta_reason = reason;
+        sta_dropped = true;
+      },
+      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   have_creds = storage::load_wifi(sta_ssid, sizeof sta_ssid, sta_pass, sizeof sta_pass);
   WiFi.mode(have_creds ? WIFI_STA : WIFI_AP);
   make_hotspot_credentials();
   if (have_creds) {
-    WiFi.setAutoReconnect(true);
-    WiFi.begin(sta_ssid, sta_pass);
-    connect_started = millis();
+    join_start(sta_ssid, sta_pass, false);
   } else {
     start_hotspot();
   }
@@ -316,8 +455,15 @@ void loop() {
   }
 
   // Wi-Fi state.
+  join_poll(ms);
+  if (have_creds && !connected && join_state == Join::Failed && saved_retry_at &&
+      (int32_t)(ms - saved_retry_at) >= 0) {
+    // Only while nobody is on the hotspot: trying makes it hop channels.
+    if (WiFi.softAPgetStationNum() == 0) join_start(sta_ssid, sta_pass, false);
+    else saved_retry_at = ms + kSavedRetryMs;
+  }
   bool up = WiFi.status() == WL_CONNECTED;
-  if (up && !connected) on_connected();
+  if (up && !connected && !join_is_test) on_connected();
   if (!up && connected) connected = false;   // auto-reconnect handles it; the RTC keeps time
   if (connected && !located && !settings.location_manual && locate_retry_at && (int32_t)(ms - locate_retry_at) >= 0) {
     if (!locate_now()) locate_retry_at = ms + 10 * 60000;
@@ -359,10 +505,10 @@ void loop() {
   Screen want;
   if (ota_percent != -2) want = Screen::Ota;
   else if (message_until && (int32_t)(message_until - ms) > 0) want = Screen::Message;
+  else if (join_is_test && join_state == Join::Trying) want = Screen::Connecting;
   else if (!have_creds) want = Screen::SetupWifi;
   else if (connected && link_until) want = Screen::Link;
-  else if (!time_ok) want = connected ? Screen::WaitTime
-                                     : (ms - connect_started < kConnectTimeoutMs ? Screen::Connecting : Screen::NoWifi);
+  else if (!time_ok) want = connected ? Screen::WaitTime : ap_running ? Screen::SetupWifi : Screen::Connecting;
   else want = Screen::App;
 
   if (want == Screen::App) {
@@ -373,7 +519,11 @@ void loop() {
     if (drew || screen != Screen::App || dx != shift_dx || dy != shift_dy) push(true);
     display::set_brightness(app.brightness(now));
   } else {
-    if (want != screen && want != Screen::Ota) draw_screen(want);
+    bool animate = want == Screen::Connecting && ms - screen_drawn_at > 300;
+    if ((want != screen || animate) && want != Screen::Ota) {
+      draw_screen(want);
+      screen_drawn_at = ms;
+    }
     display::set_brightness(60);
   }
   screen = want;

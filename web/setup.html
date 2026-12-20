@@ -19,17 +19,30 @@
   input { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:#0f121a; color:var(--text); font:inherit; }
   .go { width:100%; margin-top:18px; padding:13px; border:0; border-radius:12px; background:var(--accent); color:#0b0d12; font:600 16px system-ui; }
   .msg { margin-top:14px; color:var(--dim); }
+  .pw { position:relative; }
+  .pw input { padding-right:72px; }
+  .show { position:absolute; right:6px; top:50%; transform:translateY(-50%); padding:8px 10px; border:0; border-radius:8px;
+          background:#1e2432; color:var(--accent); font:600 14px system-ui; }
+  .banner { display:none; background:#2a1d10; border:1px solid #6b4a1f; color:#ffd59a; border-radius:12px; padding:12px; margin-bottom:16px; }
+  .banner b { display:block; color:#ffbe5a; margin-bottom:2px; }
+  .msg.err { color:#ffbe5a; }
+  .msg.ok { color:#9be3a8; }
+  .go:disabled { opacity:.6; }
 </style>
 </head>
 <body>
 <main>
   <h1>Connect to Wi-Fi</h1>
   <p>Pick your home network. The display will join it and then show a code that opens its settings.</p>
+  <div class="banner" id="banner"></div>
   <div class="card" id="nets"><div class="msg" style="padding:12px">Looking for networks…</div></div>
   <label for="ssid">Network name</label>
   <input id="ssid" autocomplete="off" autocapitalize="none">
   <label for="pass">Password</label>
-  <input id="pass" type="password" autocomplete="current-password">
+  <div class="pw">
+    <input id="pass" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <button type="button" class="show" id="show" aria-label="Show password">Show</button>
+  </div>
   <button class="go" id="go">Connect</button>
   <div class="msg" id="msg"></div>
 </main>
@@ -60,21 +73,79 @@ async function scan() {
     $('nets').innerHTML = '<div class="msg" style="padding:12px">Could not scan. Type the network name below.</div>';
   }
 }
+$('show').onclick = () => {
+  const hidden = $('pass').type === 'password';
+  $('pass').type = hidden ? 'text' : 'password';
+  $('show').textContent = hidden ? 'Hide' : 'Show';
+  $('show').setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+};
+function say(text, cls) { $('msg').textContent = text; $('msg').className = 'msg' + (cls ? ' ' + cls : ''); }
+function banner(st) {
+  const b = $('banner');
+  if (!st || st.state !== 'failed') { b.style.display = 'none'; return; }
+  b.innerHTML = '<b></b><span></span>';
+  b.firstChild.textContent = st.error;
+  b.lastChild.textContent = st.detail;
+  b.style.display = 'block';
+  if (!$('ssid').value) $('ssid').value = st.ssid;
+}
+async function status() {
+  const r = await fetch('/api/wifi-status', { cache: 'no-store' });
+  return r.json();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Poll the display while it tries the network. Its hotspot can drop for a moment when it joins
+// (the radio moves to the home network's channel), so a few failed polls are expected.
+async function watch(ssid) {
+  const started = Date.now();
+  let lastOk = Date.now();
+  while (Date.now() - started < 60000) {
+    await sleep(1000);
+    let st;
+    try { st = await status(); lastOk = Date.now(); } catch (e) {
+      if (Date.now() - lastOk > 12000) {
+        say('Lost touch with the display while it joined ' + ssid + '. If its screen says "Connected", it worked: ' +
+            'switch your phone back to your home Wi-Fi and scan the new code on the display. If the screen shows an ' +
+            'error, rejoin its hotspot and try again.');
+        return;
+      }
+      continue;
+    }
+    if (st.state === 'trying' && st.test) {
+      say('Joining ' + ssid + '… ' + Math.max(1, Math.round((st.timeout_ms - st.elapsed_ms) / 1000)) + ' s');
+    } else if (st.state === 'ok') {
+      say('Connected to ' + ssid + '. The display is restarting. Switch your phone back to your home Wi-Fi, ' +
+          'then scan the new code on the display to open its settings.', 'ok');
+      return;
+    } else if (st.state === 'failed') {
+      banner(st);
+      say(st.error + '. ' + st.detail, 'err');
+      $('go').disabled = false;
+      if (st.error === 'Wrong password') { $('pass').focus(); $('pass').select(); }
+      return;
+    }
+  }
+  say('The display did not answer. Check its screen, then try again.', 'err');
+  $('go').disabled = false;
+}
 $('go').onclick = async () => {
   const ssid = $('ssid').value.trim();
-  if (!ssid) { $('msg').textContent = 'Enter the network name.'; return; }
+  if (!ssid) { say('Enter the network name.', 'err'); return; }
   $('go').disabled = true;
-  $('msg').textContent = 'Saving…';
+  banner(null);
+  say('Joining ' + ssid + '…');
   try {
-    await fetch('/api/wifi', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                               body: JSON.stringify({ ssid, pass: $('pass').value }) });
-    $('msg').textContent = 'Saved. The display is restarting and joining ' + ssid +
-      '. Reconnect your phone to your home Wi-Fi, then scan the new code on the display.';
+    const r = await fetch('/api/wifi', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                         body: JSON.stringify({ ssid, pass: $('pass').value }) });
+    if (!r.ok) throw new Error(r.status);
   } catch (e) {
-    $('msg').textContent = 'Could not reach the display. Check you are still on its hotspot.';
+    say('Could not reach the display. Check your phone is still on its hotspot.', 'err');
     $('go').disabled = false;
+    return;
   }
+  watch(ssid);
 };
+status().then(banner).catch(() => {});
 scan();
 </script>
 </body>

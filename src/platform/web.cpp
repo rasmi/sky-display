@@ -82,6 +82,12 @@ void handle_wifi() {
   g_hooks.join_wifi(ssid, pass);
 }
 
+void handle_wifi_status() {
+  JsonDocument doc;
+  g_hooks.wifi_status(doc.to<JsonObject>());
+  send_json(doc);
+}
+
 void handle_get_settings() {
   JsonDocument doc;
   settings_to_json(g_hooks.get_settings(), doc.to<JsonObject>());
@@ -253,6 +259,7 @@ void begin(const Hooks &hooks) {
   g_server.on("/", HTTP_GET, handle_root);
   g_server.on("/api/scan", HTTP_GET, handle_scan);
   g_server.on("/api/wifi", HTTP_POST, handle_wifi);
+  g_server.on("/api/wifi-status", HTTP_GET, handle_wifi_status);
   g_server.on("/api/settings", HTTP_GET, handle_get_settings);
   g_server.on("/api/settings", HTTP_POST, handle_post_settings);
   g_server.on("/api/status", HTTP_GET, handle_status);
