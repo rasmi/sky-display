@@ -14,15 +14,40 @@ void App::begin(Framebuffer frame, Framebuffer scratch) {
 }
 
 void App::set_settings(const Settings &s) {
+  // Redo only what the change affects: a new place means new astronomy (seconds of work on the
+  // device), while most other settings only need the current view redrawn, or nothing at all.
+  const Settings old = settings_;
+  bool first = !have_settings_;
   settings_ = s;
-  obs_.lat = s.lat;
-  obs_.lon = s.lon;
-  const char *tz = posix_tz_for(s.tz_name);
-  set_timezone(tz ? tz : "UTC0");
-  moon_at_ = 0;
-  sky_at_ = 0;
-  sun_checked_ = 0;
-  dirty_ = true;
+  have_settings_ = true;
+  if (first || old.lat != s.lat || old.lon != s.lon || strcmp(old.tz_name, s.tz_name) != 0) {
+    obs_.lat = s.lat;
+    obs_.lon = s.lon;
+    const char *tz = posix_tz_for(s.tz_name);
+    set_timezone(tz ? tz : "UTC0");
+    moon_at_ = 0;
+    brief_at_ = 0;
+    sky_at_ = 0;
+    sun_checked_ = 0;
+    dirty_ = true;
+    return;
+  }
+  if (old.face_mode != s.face_mode || old.rotate_min != s.rotate_min) override_until_ = 0;   // the choice wins
+  if (old.moon_north_up != s.moon_north_up || old.earthshine != s.earthshine) moon_base_ok_ = false;
+  if (old.clock24 != s.clock24 || old.mag_limit != s.mag_limit || old.moon_north_up != s.moon_north_up)
+    highlights_stale_ = true;
+  if (old.sky_cards != s.sky_cards) sky_epoch_ = 0;
+  bool looks = old.face_mode != s.face_mode || old.rotate_min != s.rotate_min || old.red_mode != s.red_mode ||
+               old.clock24 != s.clock24 || old.moon_north_up != s.moon_north_up || old.moon_ring != s.moon_ring ||
+               old.earthshine != s.earthshine || old.facing_az != s.facing_az || old.mag_limit != s.mag_limit ||
+               old.const_lines != s.const_lines || old.const_names != s.const_names ||
+               old.star_names != s.star_names || old.sky_labels != s.sky_labels ||
+               old.sky_compass != s.sky_compass || old.sky_cards != s.sky_cards || old.view_secs != s.view_secs;
+  if (looks) {
+    dirty_ = true;
+    view_ = -1;
+    moon_msg_ = -1;
+  }
 }
 
 Face App::pick_face(time_t now) const {
@@ -50,6 +75,11 @@ void App::next_view() {
 void App::show_face(Face f, time_t now, int minutes) {
   override_face_ = f;
   override_until_ = now + minutes * 60;
+  dirty_ = true;
+}
+
+void App::clear_override() {
+  override_until_ = 0;
   dirty_ = true;
 }
 
@@ -82,7 +112,13 @@ void App::refresh_moon(time_t now) {
 }
 
 void App::draw_moon_face(time_t now) {
-  if (!moon_base_ok_ || now - moon_at_ >= 600 || now < moon_at_) refresh_moon(now);
+  if (moon_at_ == 0 || now - moon_at_ >= 600 || now < moon_at_) {
+    refresh_moon(now);
+  } else if (!moon_base_ok_) {   // only the look changed: redraw, no new astronomy
+    draw_moon_base(scratch_, moon_, settings_);
+    moon_base_ok_ = true;
+    moon_msg_ = -1;
+  }
   char msgs[6][64];
   int n = settings_.moon_ring ? moon_messages(moon_, settings_, msgs, 6) : 0;
   int msg = n ? (int)((now / (settings_.view_secs ? settings_.view_secs : 25) + view_step_) % n) : -1;
@@ -103,12 +139,22 @@ void App::refresh_sky(time_t now) {
 }
 
 bool App::draw_sky_face(time_t now) {
-  if (sky_at_ == 0 || now - sky_at_ >= 600 || now < sky_at_) refresh_sky(now);
+  if (sky_at_ == 0 || now - sky_at_ >= 600 || now < sky_at_) {
+    refresh_sky(now);
+  } else if (highlights_stale_) {
+    nhigh_ = find_highlights(plan_, obs_, settings_, highlights_, 6);
+  }
+  highlights_stale_ = false;
   if (!plan_.preview) plan_.view = now;   // live chart follows the clock
-  // Cycle: chart (two slots), then each planet card, then each highlight.
-  int nviews = 2 + ncards_ + nhigh_;
+  // Cycle: chart (two slots), then each planet card, then each highlight. It starts at the
+  // chart whenever the sky face comes up.
+  if (sky_epoch_ == 0 || now < sky_epoch_) {
+    sky_epoch_ = now;
+    view_step_ = 0;
+  }
+  int nviews = settings_.sky_cards ? 2 + ncards_ + nhigh_ : 1;
   long secs = settings_.view_secs ? settings_.view_secs : 25;
-  int slot = (int)((now / secs + view_step_) % nviews);
+  int slot = (int)(((now - sky_epoch_) / secs + view_step_) % nviews);
   int view = slot < 2 ? 0 : slot - 1;
   bool changed = view != view_ || dirty_;
   if (view == 0) {
@@ -141,6 +187,7 @@ bool App::update(time_t now) {
     dirty_ = true;
     view_ = -1;
     moon_msg_ = -1;
+    sky_epoch_ = 0;
   }
   bool drew = false;
   if (face_ == Face::Moon) {
@@ -150,6 +197,11 @@ bool App::update(time_t now) {
     drew = was_dirty || moon_msg_ != before || dirty_;
   } else {
     drew = draw_sky_face(now);
+    time_t latest = moon_at_ > brief_at_ ? moon_at_ : brief_at_;
+    if (latest == 0 || now - latest >= 600 || now < latest) {
+      brief_ = moon_info(now, obs_, false);
+      brief_at_ = now;
+    }
   }
   if (drew) {
     bool red = settings_.red_mode == RED_ALWAYS || (settings_.red_mode == RED_AT_NIGHT && sun_alt_ < -6);

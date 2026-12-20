@@ -50,7 +50,31 @@ enum class Screen { None, SetupWifi, Connecting, Link, WaitTime, App, Message, O
 
 sky::App app;
 sky::Settings settings;
-sky::Framebuffer frame, scratch, out;
+sky::Framebuffer frame, scratch, out;   // owned by the render task
+sky::Framebuffer ui;                     // the loop's own screens (setup, messages, updates)
+
+// The faces render in their own task: the astronomy and drawing take seconds on this chip, and
+// the web page and touch must not wait for them. The loop talks to it only through this mailbox
+// and the snapshot, each guarded by app_lock and held just long enough to copy.
+SemaphoreHandle_t app_lock;
+SemaphoreHandle_t panel_lock;   // one writer to the panel at a time
+struct Mailbox {
+  bool has_settings = false;
+  sky::Settings settings;
+  int next_views = 0;
+  int show_face = -1;           // -1 none, else a sky::Face for a temporary override
+  bool clear_override = false;
+  bool invalidate = false;
+} mail;
+struct Snapshot {
+  bool face_moon = true;
+  char view[48] = "";
+  double sun_alt = 0;
+  int brightness = 60;
+  char moon_phase[24] = "";
+  double moon_illum = 0;
+} snap;
+volatile bool app_active = false;   // the loop wants the faces on the panel
 
 Screen screen = Screen::None;
 char ap_ssid[32], ap_pass[16];
@@ -80,7 +104,6 @@ int ota_percent = -2;   // -2: no update running
 time_t rtc_written = 0;
 bool located = false;
 uint32_t locate_retry_at = 0;
-int shift_dx = 0, shift_dy = 0;
 bool quick_boot_cleared = false;
 
 sky::Framebuffer alloc_frame() {
@@ -96,13 +119,83 @@ sky::Framebuffer alloc_frame() {
   return fb;
 }
 
-void push(bool shifted) {
-  int dx = 0, dy = 0;
-  if (shifted) app.pixel_shift(time(nullptr), dx, dy);
-  shift_dx = dx;
-  shift_dy = dy;
-  sky::copy_shifted(frame, out, dx, dy);
-  display::push(out.px);
+// Pushes the loop's own screen (ui), taking the panel from the faces.
+void push_ui() {
+  app_active = false;
+  xSemaphoreTake(panel_lock, portMAX_DELAY);
+  display::push(ui.px);
+  xSemaphoreGive(panel_lock);
+}
+
+void set_panel_brightness(int pct) {
+  static int last = -1;
+  if (pct == last) return;
+  last = pct;
+  display::set_brightness(pct);
+}
+
+template <typename F> void with_mail(F f) {
+  xSemaphoreTake(app_lock, portMAX_DELAY);
+  f(mail);
+  xSemaphoreGive(app_lock);
+}
+
+void render_task(void *) {
+  int shown_dx = 0, shown_dy = 0;
+  bool was_active = false;
+  for (;;) {
+    Mailbox m;
+    xSemaphoreTake(app_lock, portMAX_DELAY);
+    m = mail;
+    mail = Mailbox();
+    xSemaphoreGive(app_lock);
+
+    time_t now = time(nullptr);
+    if (m.has_settings) app.set_settings(m.settings);
+    for (int i = 0; i < m.next_views; i++) app.next_view();
+    if (m.show_face >= 0) app.show_face((sky::Face)m.show_face, now);
+    if (m.clear_override) app.clear_override();
+    bool active = app_active;
+    bool came_back = active && !was_active;
+    if (m.invalidate || came_back) app.invalidate();
+    was_active = active;
+    if (!active || now < kMinValidTime) {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
+
+    uint32_t t0 = millis();
+    bool drew = app.update(now);
+    uint32_t took = millis() - t0;
+    if (took > 1000) Serial.printf("Drew %s in %u ms\n", app.view_name(), (unsigned)took);
+    int dx, dy;
+    app.pixel_shift(now, dx, dy);
+    int bright = app.brightness(now);
+
+    xSemaphoreTake(app_lock, portMAX_DELAY);
+    snap.face_moon = app.face() == sky::Face::Moon;
+    snprintf(snap.view, sizeof snap.view, "%s", app.view_name());
+    snap.sun_alt = app.sun_alt();
+    snap.brightness = bright;
+    snprintf(snap.moon_phase, sizeof snap.moon_phase, "%s", app.moon().phase_name);
+    snap.moon_illum = app.moon().illum;
+    xSemaphoreGive(app_lock);
+
+    xSemaphoreTake(panel_lock, portMAX_DELAY);
+    if (app_active) {   // the loop may have taken the panel while this frame was drawing
+      if (drew || came_back || dx != shown_dx || dy != shown_dy) {
+        sky::copy_shifted(frame, out, dx, dy);
+        display::push(out.px);
+        shown_dx = dx;
+        shown_dy = dy;
+      }
+      set_panel_brightness(bright);
+    } else {
+      was_active = false;   // push again when the faces come back
+    }
+    xSemaphoreGive(panel_lock);
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
 }
 
 void show_message(const char *title, const char *detail, uint32_t ms) {
@@ -117,7 +210,10 @@ void restart_soon(uint32_t ms) { restart_at = millis() + ms; }
 void apply_settings(const sky::Settings &s, bool save) {
   settings = s;
   if (save) storage::save_settings(settings);
-  app.set_settings(settings);
+  with_mail([&](Mailbox &m) {
+    m.settings = settings;
+    m.has_settings = true;
+  });
   const char *tz = sky::posix_tz_for(settings.tz_name);
   if (connected) configTzTime(tz ? tz : "UTC0", "pool.ntp.org", "time.google.com", "time.cloudflare.com");
 }
@@ -288,12 +384,16 @@ void fill_status(JsonObject o) {
   sky::fmt_time(buf, sizeof buf, now, settings.clock24);
   o["local_time"] = buf;
   o["ntp_synced"] = ntp_synced;
-  o["face"] = app.face() == sky::Face::Moon ? "moon" : "sky";
-  o["view"] = app.view_name();
-  o["sun_alt"] = app.sun_alt();
-  o["brightness"] = app.brightness(now);
-  o["moon_phase"] = app.moon().phase_name;
-  o["moon_illum"] = app.moon().illum;
+  Snapshot sn;
+  xSemaphoreTake(app_lock, portMAX_DELAY);
+  sn = snap;
+  xSemaphoreGive(app_lock);
+  o["face"] = sn.face_moon ? "moon" : "sky";
+  o["view"] = sn.view;
+  o["sun_alt"] = sn.sun_alt;
+  o["brightness"] = sn.brightness;
+  o["moon_phase"] = sn.moon_phase;
+  o["moon_illum"] = sn.moon_illum;
   o["battery_mv"] = analogReadMilliVolts(board::BATTERY_ADC) * 2;
   o["ssid"] = WiFi.SSID();
   o["rssi"] = WiFi.RSSI();
@@ -304,11 +404,10 @@ void fill_status(JsonObject o) {
 }
 
 void do_action(const String &what) {
-  time_t now = time(nullptr);
-  if (what == "next") app.next_view();
-  else if (what == "moon") app.show_face(sky::Face::Moon, now);
-  else if (what == "sky") app.show_face(sky::Face::Sky, now);
-  else if (what == "auto") app.clear_override();
+  if (what == "next") with_mail([](Mailbox &m) { m.next_views++; });
+  else if (what == "moon") with_mail([](Mailbox &m) { m.show_face = (int)sky::Face::Moon; });
+  else if (what == "sky") with_mail([](Mailbox &m) { m.show_face = (int)sky::Face::Sky; });
+  else if (what == "auto") with_mail([](Mailbox &m) { m.clear_override = true; });
   else if (what == "link") link_until = millis() + 120000;
   else if (what == "restart") restart_soon(500);
 }
@@ -343,8 +442,8 @@ void setup_web() {
       ota_percent = -2;
       show_message("Update failed", "", 5000);
     } else {
-      sky::draw_progress(frame, "Updating", pct / 100.0f);
-      push(false);
+      sky::draw_progress(ui, "Updating", pct / 100.0f);
+      push_ui();
       screen = Screen::Ota;
     }
   };
@@ -363,19 +462,19 @@ void make_hotspot_credentials() {
 void draw_screen(Screen s) {
   char url[40];
   switch (s) {
-    case Screen::SetupWifi: sky::draw_setup_wifi(frame, ap_ssid, ap_pass, join_error); break;
+    case Screen::SetupWifi: sky::draw_setup_wifi(ui, ap_ssid, ap_pass, join_error); break;
     case Screen::Connecting:
-      sky::draw_progress(frame, "Joining Wi-Fi", (millis() - join_started) / (float)kConnectTimeoutMs, join_ssid);
+      sky::draw_progress(ui, "Joining Wi-Fi", (millis() - join_started) / (float)kConnectTimeoutMs, join_ssid);
       break;
     case Screen::Link:
       snprintf(url, sizeof url, "http://%s/", WiFi.localIP().toString().c_str());
-      sky::draw_setup_link(frame, url, "moon.local");
+      sky::draw_setup_link(ui, url, "moon.local");
       break;
-    case Screen::WaitTime: sky::draw_message(frame, "Setting the clock", ""); break;
-    case Screen::Message: sky::draw_message(frame, message_title, message_detail); break;
+    case Screen::WaitTime: sky::draw_message(ui, "Setting the clock", ""); break;
+    case Screen::Message: sky::draw_message(ui, message_title, message_detail); break;
     default: return;
   }
-  push(false);
+  push_ui();
 }
 
 }  // namespace
@@ -388,6 +487,9 @@ void setup() {
   frame = alloc_frame();
   scratch = alloc_frame();
   out = alloc_frame();
+  ui = alloc_frame();
+  app_lock = xSemaphoreCreateMutex();
+  panel_lock = xSemaphoreCreateMutex();
   sky::set_moon_maps(moon_albedo_bin, (const int8_t *)moon_slope_bin);
 
   if (!display::begin()) Serial.println("Display init failed");
@@ -440,6 +542,9 @@ void setup() {
     start_hotspot();
   }
   setup_web();
+  // Lowest priority on the loop's core: it draws whenever the loop is waiting, and the loop
+  // (web page, touch) always goes first.
+  xTaskCreatePinnedToCore(render_task, "render", 16384, nullptr, tskIDLE_PRIORITY, nullptr, ARDUINO_RUNNING_CORE);
 }
 
 void loop() {
@@ -486,7 +591,7 @@ void loop() {
         link_until = 0;
         storage::set_link_shown(true);
       } else {
-        app.next_view();
+        with_mail([](Mailbox &m) { m.next_views++; });
       }
       break;
     case input::Event::LongPress:
@@ -512,19 +617,18 @@ void loop() {
   else want = Screen::App;
 
   if (want == Screen::App) {
-    if (screen != Screen::App) app.invalidate();
-    bool drew = app.update(now);
-    int dx, dy;
-    app.pixel_shift(now, dx, dy);
-    if (drew || screen != Screen::App || dx != shift_dx || dy != shift_dy) push(true);
-    display::set_brightness(app.brightness(now));
+    app_active = true;   // the render task takes the panel
   } else {
     bool animate = want == Screen::Connecting && ms - screen_drawn_at > 300;
     if ((want != screen || animate) && want != Screen::Ota) {
       draw_screen(want);
       screen_drawn_at = ms;
     }
-    display::set_brightness(60);
+    if (want != Screen::Ota) {
+      xSemaphoreTake(panel_lock, portMAX_DELAY);
+      set_panel_brightness(60);
+      xSemaphoreGive(panel_lock);
+    }
   }
   screen = want;
   delay(20);

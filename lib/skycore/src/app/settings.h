@@ -42,6 +42,7 @@ struct Settings {
   bool star_names = true;
   bool sky_labels = false;       // names of planets, bright stars and constellations
   bool sky_compass = false;      // N/E/S/W letters around the rim; off lets the chart fill the screen
+  bool sky_cards = true;         // between charts, show cards for tonight's planets and events
 };
 
 }  // namespace sky

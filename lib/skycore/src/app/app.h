@@ -25,7 +25,7 @@ class App {
   // Remote-control actions (button, touch, web page).
   void next_view();
   void show_face(Face f, time_t now, int minutes = 10);   // temporary override
-  void clear_override() { override_until_ = 0; dirty_ = true; }
+  void clear_override();
   // Force a full redraw on the next update (after another screen covered the face).
   void invalidate() { dirty_ = true; view_ = -1; moon_msg_ = -1; }
 
@@ -36,7 +36,8 @@ class App {
   int brightness(time_t now) const;
   // Small whole-image offset that wanders every few minutes to spread AMOLED wear.
   void pixel_shift(time_t now, int &dx, int &dy) const;
-  const MoonInfo &moon() const { return moon_; }
+  // The Moon now (for status), whichever face is up.
+  const MoonInfo &moon() const { return moon_at_ >= brief_at_ ? moon_ : brief_; }
 
  private:
   Face pick_face(time_t now) const;
@@ -52,6 +53,9 @@ class App {
   Face face_ = Face::Moon;
   Face override_face_ = Face::Moon;
   time_t override_until_ = 0;
+  bool have_settings_ = false;
+  bool highlights_stale_ = false;
+  time_t sky_epoch_ = 0;    // when the sky face came up: its view cycle starts at the chart
   double sun_alt_ = 0;
   time_t sun_checked_ = 0;
 
@@ -59,6 +63,8 @@ class App {
   time_t moon_at_ = 0;
   bool moon_base_ok_ = false;
   int moon_msg_ = -1;
+  MoonInfo brief_;          // kept up to date while the sky face is up, without the event searches
+  time_t brief_at_ = 0;
 
   NightPlan plan_;
   time_t sky_at_ = 0;
