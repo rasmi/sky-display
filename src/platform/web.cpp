@@ -211,6 +211,7 @@ void settings_to_json(const sky::Settings &s, JsonObject o) {
   o["const_names"] = s.const_names;
   o["star_names"] = s.star_names;
   o["sky_compass"] = s.sky_compass;
+  o["sky_labels"] = s.sky_labels;
 }
 
 void settings_from_json(JsonObjectConst o, sky::Settings &s) {
@@ -242,6 +243,7 @@ void settings_from_json(JsonObjectConst o, sky::Settings &s) {
   if (o["const_names"].is<bool>()) s.const_names = o["const_names"];
   if (o["star_names"].is<bool>()) s.star_names = o["star_names"];
   if (o["sky_compass"].is<bool>()) s.sky_compass = o["sky_compass"];
+  if (o["sky_labels"].is<bool>()) s.sky_labels = o["sky_labels"];
 }
 
 void begin(const Hooks &hooks) {

@@ -76,6 +76,8 @@ struct Labels {
   }
 };
 
+float draw_chart_planet(Framebuffer &fb, astro_body_t b, time_t t, const Observer &obs, float sx, float sy, double mag);
+
 }  // namespace
 
 Rgb planet_colour(astro_body_t body) {
@@ -91,6 +93,49 @@ Rgb planet_colour(astro_body_t body) {
     default: return Rgb(220, 220, 220);
   }
 }
+
+namespace {
+
+// Pixel radius of each planet's disc on the chart.
+float chart_radius(astro_body_t b) {
+  switch (b) {
+    case BODY_JUPITER: return 5.5f;
+    case BODY_SATURN: return 3.6f;   // rings reach 2.3x
+    case BODY_VENUS: return 4.6f;
+    case BODY_MARS: return 3.6f;
+    case BODY_MERCURY: return 3.0f;
+    default: return 2.4f;            // Uranus, Neptune
+  }
+}
+
+float draw_chart_planet(Framebuffer &fb, astro_body_t b, time_t t, const Observer &obs, float sx, float sy, double mag) {
+  float r = chart_radius(b);
+  double ang = atan2(kCx - sx, -(kCy - sy)) / kDeg;
+  if (fabs(sx - kCx) + fabs(sy - kCy) < 1) ang = 0;
+  SphereGeom g = rotate_screen(planet_geom(b, t, obs), ang);
+  Rgb c = planet_colour(b);
+  // A soft halo, stronger for brighter planets.
+  int halo = (int)fmax(25.0, fmin(80.0, 45 - 12 * mag));
+  fill_circle(fb, sx, sy, r * (b == BODY_SATURN ? 2.6f : 1.9f), c, halo, r * 1.4f);
+  render_planet(fb, sx, sy, r, b, g, 1.6f);
+  if (b == BODY_JUPITER) {
+    // Galilean moons as faint points along the equator, one pixel per Jupiter radius.
+    astro_jupiter_moons_t jm = Astronomy_JupiterMoons(to_astro(t));
+    const double rj = 71492.0 / 149597870.7;
+    const astro_state_vector_t *mv[4] = {&jm.io, &jm.europa, &jm.ganymede, &jm.callisto};
+    for (int i = 0; i < 4; i++) {
+      Vec3 p(mv[i]->x / rj, mv[i]->y / rj, mv[i]->z / rj);
+      double x = dot(p, g.right), y = dot(p, g.up), z = dot(p, g.toward);
+      if (z < 0 && fabs(x) < 1 && fabs(y) < 1) continue;   // behind Jupiter
+      float px = sx + (float)(x * r * 0.75), py = sy - (float)(y * r * 0.75);
+      if (fabsf(px - sx) < r + 1.5f && fabsf(py - sy) < r + 1.5f) continue;
+      fill_circle(fb, px, py, 0.8f, Rgb(230, 230, 235), 190, 1.0f);
+    }
+  }
+  return b == BODY_SATURN ? r * 2.3f : r;
+}
+
+}  // namespace
 
 void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settings &s, bool preview) {
   fb.clear();
@@ -166,11 +211,11 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
     if ((b == BODY_URANUS || b == BODY_NEPTUNE) && p.mag > lim) continue;
     float sx, sy;
     if (!pj.project_altaz(p.alt, p.az, sx, sy)) continue;
-    float r = (float)(3.2 + 0.45 * (2.0 - p.mag));
-    r = r < 2.6f ? 2.6f : (r > 5.5f ? 5.5f : r);
     Rgb c = planet_colour(b);
-    fill_circle(fb, sx, sy, r + 5, c, 45, 5);
-    fill_circle(fb, sx, sy, r, c, 255, 1.2f);
+    // Each planet is a small lit disc in its own colours, much larger than life so it reads
+    // without a label: Jupiter's belts and moons, Saturn's rings at their real tilt, the phase of
+    // Venus. Zenith-up in the planet's frame points at the chart centre, as in the sky.
+    float r = draw_chart_planet(fb, b, t, obs, sx, sy, p.mag);
     marks[nm++] = {sx, sy, r, body_name(b), c};
   }
   if (sun.alt > -1) {
@@ -199,9 +244,11 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
   }
   for (int i = 0; i < nm; i++) labels.add({(int)(marks[i].x - marks[i].r), (int)(marks[i].y - marks[i].r),
                                            (int)(marks[i].x + marks[i].r), (int)(marks[i].y + marks[i].r)});
-  for (int i = 0; i < nm; i++) labels.place(fb, FONT_S, marks[i].x, marks[i].y, marks[i].r + 4, marks[i].name, marks[i].c, 235);
+  const bool text = s.sky_labels;
+  if (text)
+    for (int i = 0; i < nm; i++) labels.place(fb, FONT_S, marks[i].x, marks[i].y, marks[i].r + 4, marks[i].name, marks[i].c, 235);
 
-  if (s.star_names) {
+  if (text && s.star_names) {
     for (int i = 0; i < SKY_STAR_NAME_COUNT; i++) {
       const SkyStar &st = SKY_STARS[SKY_STAR_NAMES[i].star];
       float x, y, z, sx, sy;
@@ -210,7 +257,7 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
       labels.place(fb, FONT_S, sx, sy, 6, SKY_STAR_NAMES[i].name, Rgb(150, 160, 180), 150);
     }
   }
-  if (s.const_names) {
+  if (text && s.const_names) {
     for (int i = 0; i < SKY_CONST_COUNT; i++) {
       if (SKY_CONSTS[i].rank > 1) continue;
       float x, y, z, sx, sy;
@@ -243,7 +290,7 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
   }
   }
 
-  if (preview) {
+  if (preview && text) {
     char tbuf[24], line_buf[48];
     fmt_time(tbuf, sizeof tbuf, t, s.clock24);
     snprintf(line_buf, sizeof line_buf, "Tonight at %s", tbuf);

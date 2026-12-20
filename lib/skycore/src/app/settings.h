@@ -40,6 +40,7 @@ struct Settings {
   bool const_lines = true;
   bool const_names = false;
   bool star_names = true;
+  bool sky_labels = false;       // names of planets, bright stars and constellations
   bool sky_compass = false;      // N/E/S/W letters around the rim; off lets the chart fill the screen
 };
 

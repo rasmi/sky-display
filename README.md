@@ -3,7 +3,7 @@
 Firmware for the LilyGo **T-Display S3 AMOLED 1.75"** (466×466 round AMOLED, ESP32-S3) with two faces:
 
 - **Moon**: the current Moon rendered on the device as a lit sphere from NASA's lunar maps, filling the screen, with the right phase, the tilt it has in your sky, libration, earthshine and Earth's shadow during lunar eclipses. An optional ring of text near the rim (off by default) cycles through phase, rise and set times, age, the next full or new Moon and distance; with it on, the Moon shrinks to make room and grows a little at perigee.
-- **Sky**: tonight's all-sky chart (zenith in the middle, horizon at the rim) with stars, constellation lines, planets and the Moon, optionally with compass letters around the rim (off by default), then a card for each planet that is up tonight, then highlights (close pairs, oppositions, lunar eclipses, meteor shower peaks).
+- **Sky**: tonight's all-sky chart (zenith in the middle, horizon at the rim) with stars, constellation lines, the Moon at its real phase, and planets drawn as small discs that look like themselves (Jupiter's belts and moons, Saturn's rings at their real tilt, the phase of Venus) so they need no labels. Labels and compass letters are optional and off by default, and constellation lines can be turned off. After the chart come a card for each planet that is up tonight and highlights (close pairs, oppositions, lunar eclipses, meteor shower peaks).
 
 By default the display shows the Sky from about half an hour after sunset until sunrise and the Moon during the day. Everything is set from a phone.
 
@@ -19,7 +19,7 @@ These are output from the desktop preview tool, which runs the same drawing code
 2. The display restarts, joins your Wi-Fi and shows a second QR code that opens its **settings page** (also at `http://moon.local` on most phones and computers).
 3. Time comes from the internet (and is kept in the board's clock chip through outages). Location and time zone are guessed from your internet address; check the map pin on the settings page and search for your town if it is off.
 
-Settings page: which face to show and when, view length, day and night brightness, off hours, red night light, 12 or 24 hour clock, Moon orientation (as in your sky or north up), Moon text ring, compass letters, earthshine, which way the screen faces (so the chart's bottom edge matches the horizon in front of it), faintest stars, constellation lines and names, firmware updates over Wi-Fi, and "show Moon / Sky / next view now" buttons.
+Settings page: which face to show and when, view length, day and night brightness, off hours, red night light, 12 or 24 hour clock, Moon orientation (as in your sky or north up), Moon text ring, compass letters, chart labels, earthshine, which way the screen faces (so the chart's bottom edge matches the horizon in front of it), faintest stars, constellation lines and names, firmware updates over Wi-Fi, and "show Moon / Sky / next view now" buttons.
 
 **Button (BOOT, GPIO0):** a short press shows the next view. Hold it for 5 seconds to forget the Wi-Fi network and go back to setup. A tap on the screen also shows the next view, if the touch panel registers through the lens.
 
@@ -49,7 +49,7 @@ tools/preview/build/preview --time 2026-12-21T03:00:00Z --lat 40.71 --lon -74.01
     --tz America/New_York --out preview-out
 ```
 
-Options: `--facing <degrees>`, `--clock24 1`, `--names 1` (constellation names), `--ring 1` (Moon text ring), `--compass 1` (compass letters).
+Options: `--facing <degrees>`, `--clock24 1`, `--names 1` (constellation names), `--ring 1` (Moon text ring), `--compass 1` (compass letters), `--labels 1` (chart labels), `--lines 0` (no constellation lines).
 
 ### Regenerating assets
 
