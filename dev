@@ -44,19 +44,21 @@ monitor() {
 flash() {
   build
   say "Flashing over USB"
-  if ! uv run pio run -t upload; then
-    cat >&2 <<'MSG'
-
-The upload could not reach the board. Put it in download mode and try again:
-  1. Hold the BOOT button.
-  2. Tap the RST button.
-  3. Release BOOT, then run ./dev flash again.
-Also check the cable carries data (some USB-C cables only charge).
-After a download-mode flash, press RST to start the new firmware.
-MSG
-    exit 1
-  fi
-  monitor
+  if uv run pio run -t nobuild -t upload; then monitor; return; fi
+  # A board stuck in a crash loop often misses the first attempt. It has no BOOT button,
+  # so catch it right after power-up instead.
+  say "Could not reach the board. Unplug it and plug it back in now; retrying for 60 seconds."
+  local end=$((SECONDS + 60))
+  while (( SECONDS < end )); do
+    sleep 1
+    if uv run pio run -t nobuild -t upload >/tmp/sky-display-upload.log 2>&1; then
+      say "Flashed"
+      monitor
+      return
+    fi
+  done
+  tail -20 /tmp/sky-display-upload.log >&2
+  die "Still could not flash. Check the USB cable carries data (some only charge) and try again."
 }
 
 update() {

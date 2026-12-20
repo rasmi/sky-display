@@ -44,6 +44,9 @@ void forget_wifi() {
   g_prefs.putBool("linkshown", false);
 }
 
+int quick_boots() { return g_prefs.getUChar("quickboots", 0); }
+void set_quick_boots(int n) { g_prefs.putUChar("quickboots", (uint8_t)n); }
+
 bool link_shown() { return g_prefs.getBool("linkshown", false); }
 void set_link_shown(bool shown) { g_prefs.putBool("linkshown", shown); }
 

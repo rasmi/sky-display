@@ -38,6 +38,10 @@ const char *kHostName = "moon";
 const time_t kMinValidTime = 1735689600;   // 2025-01-01: anything earlier means the clock is unset
 const uint32_t kConnectTimeoutMs = 25000;
 const uint32_t kLinkShowMs = 5 * 60 * 1000;
+// Restarting (reset button or unplugging) this many times, each within kQuickBootMs of
+// starting, forgets the Wi-Fi network. The board has no other button for it.
+const int kQuickBootsToReset = 3;
+const uint32_t kQuickBootMs = 8000;
 
 enum class Screen { None, SetupWifi, Connecting, NoWifi, Link, WaitTime, App, Message, Ota };
 
@@ -62,6 +66,7 @@ time_t rtc_written = 0;
 bool located = false;
 uint32_t locate_retry_at = 0;
 int shift_dx = 0, shift_dy = 0;
+bool quick_boot_cleared = false;
 
 sky::Framebuffer alloc_frame() {
   sky::Framebuffer fb;
@@ -228,7 +233,7 @@ void draw_screen(Screen s) {
     case Screen::SetupWifi: sky::draw_setup_wifi(frame, ap_ssid, ap_pass); break;
     case Screen::Connecting: sky::draw_message(frame, "Connecting", sta_ssid); break;
     case Screen::NoWifi:
-      sky::draw_message(frame, "No Wi-Fi", "Hold the button 5 s to set up");
+      sky::draw_message(frame, "No Wi-Fi", "Press reset 3 times to set up");
       break;
     case Screen::Link:
       snprintf(url, sizeof url, "http://%s/", WiFi.localIP().toString().c_str());
@@ -257,6 +262,16 @@ void setup() {
   Wire.begin(board::I2C_SDA, board::I2C_SCL);
   input::begin();
   storage::begin();
+
+  int quick = storage::quick_boots() + 1;
+  if (quick >= kQuickBootsToReset) {
+    Serial.println("Restarted three times quickly: forgetting Wi-Fi");
+    storage::forget_wifi();
+    storage::set_quick_boots(0);
+    show_message("Wi-Fi reset", "Scan the code to set up", 4000);
+  } else {
+    storage::set_quick_boots(quick);
+  }
 
   settings = storage::load_settings();
   app.begin(frame, scratch);
@@ -295,6 +310,10 @@ void loop() {
   bool time_ok = now > kMinValidTime;
 
   if (restart_at && (int32_t)(ms - restart_at) >= 0) ESP.restart();
+  if (!quick_boot_cleared && ms > kQuickBootMs) {
+    storage::set_quick_boots(0);
+    quick_boot_cleared = true;
+  }
 
   // Wi-Fi state.
   bool up = WiFi.status() == WL_CONNECTED;

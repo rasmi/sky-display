@@ -21,7 +21,7 @@ These are output from the desktop preview tool, which runs the same drawing code
 
 Settings page: which face to show and when, view length, day and night brightness, off hours, red night light, 12 or 24 hour clock, Moon orientation (as in your sky or north up), Moon text ring, compass letters, chart labels, earthshine, which way the screen faces (so the chart's bottom edge matches the horizon in front of it), faintest stars, constellation lines and names, firmware updates over Wi-Fi, and "show Moon / Sky / next view now" buttons.
 
-**Button (BOOT, GPIO0):** a short press shows the next view. Hold it for 5 seconds to forget the Wi-Fi network and go back to setup. A tap on the screen also shows the next view, if the touch panel registers through the lens.
+**Resetting Wi-Fi:** press the reset button on the back (or unplug and replug) three times in a row, each within a few seconds of the screen coming on. The display forgets its network and shows the setup QR code again. "Forget Wi-Fi" on the settings page does the same. A tap on the screen shows the next view, if the touch panel registers through the lens.
 
 The whole image shifts by a few pixels every three minutes to spread AMOLED wear.
 
@@ -38,7 +38,7 @@ The `./dev` script does everything. It needs [uv](https://docs.astral.sh/uv/) (`
 ./dev assets           # regenerate assets/generated
 ```
 
-If a USB flash cannot connect, `./dev flash` prints how to put the board in download mode (hold BOOT, tap RST, release BOOT).
+If a USB flash cannot connect, unplug and replug the board while `./dev flash` retries.
 
 The underlying commands are `uv run pio run`, `uv run pio run -t upload` and `uv run pio device monitor`. The project uses PlatformIO's `espressif32@9.0.0` platform (Arduino core 4) and Arduino_GFX 1.7.0's CO5300 driver.
 
