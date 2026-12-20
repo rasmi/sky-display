@@ -272,18 +272,20 @@ void setup() {
   }
   sntp_set_time_sync_notification_cb([](struct timeval *) { ntp_synced = true; });
 
-  make_hotspot_credentials();
-  setup_web();
+  // Wi-Fi must be started before anything opens a socket (the web server, mDNS), and before
+  // the MAC address used in the hotspot name can be read.
   WiFi.setHostname(kHostName);
   have_creds = storage::load_wifi(sta_ssid, sizeof sta_ssid, sta_pass, sizeof sta_pass);
+  WiFi.mode(have_creds ? WIFI_STA : WIFI_AP);
+  make_hotspot_credentials();
   if (have_creds) {
-    WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     WiFi.begin(sta_ssid, sta_pass);
     connect_started = millis();
   } else {
     start_hotspot();
   }
+  setup_web();
 }
 
 void loop() {
