@@ -1,0 +1,360 @@
+// Moon phase and night sky display for the LilyGo T-Display S3 AMOLED 1.75".
+//
+// Boot -> Wi-Fi (hotspot + QR setup on first boot) -> time (NTP, kept in the RTC) and
+// location (IP lookup) -> the App draws the Moon or Sky face; the platform pushes frames,
+// sets brightness and handles the button, touch and the settings web page.
+#include <Arduino.h>
+#include <ESPmDNS.h>
+#include <WiFi.h>
+#include <Wire.h>
+#include <esp_sntp.h>
+
+#include "app/app.h"
+#include "app/screens.h"
+#include "astro/tz.h"
+#include "core/assets.h"
+#include "platform/board.h"
+#include "platform/display.h"
+#include "platform/geo.h"
+#include "platform/input.h"
+#include "platform/rtc.h"
+#include "platform/storage.h"
+#include "platform/web.h"
+
+#ifndef FW_VERSION
+#define FW_VERSION "dev"
+#endif
+
+// Astronomy Engine recurses and uses doubles freely; give the loop task room.
+SET_LOOP_TASK_STACK_SIZE(32 * 1024);
+
+// NASA lunar textures linked into flash by board_build.embed_files.
+extern const uint8_t moon_albedo_bin[] asm("_binary_assets_generated_moon_albedo_bin_start");
+extern const uint8_t moon_slope_bin[] asm("_binary_assets_generated_moon_slope_bin_start");
+
+namespace {
+
+const char *kHostName = "moon";
+const time_t kMinValidTime = 1735689600;   // 2025-01-01: anything earlier means the clock is unset
+const uint32_t kConnectTimeoutMs = 25000;
+const uint32_t kLinkShowMs = 5 * 60 * 1000;
+
+enum class Screen { None, SetupWifi, Connecting, NoWifi, Link, WaitTime, App, Message, Ota };
+
+sky::App app;
+sky::Settings settings;
+sky::Framebuffer frame, scratch, out;
+
+Screen screen = Screen::None;
+char ap_ssid[32], ap_pass[16];
+char sta_ssid[33], sta_pass[65];
+bool have_creds = false;
+bool ap_running = false;
+bool connected = false;
+bool ntp_synced = false;
+uint32_t connect_started = 0;
+uint32_t link_until = 0;
+uint32_t message_until = 0;
+char message_title[40], message_detail[64];
+uint32_t restart_at = 0;
+int ota_percent = -2;   // -2: no update running
+time_t rtc_written = 0;
+bool located = false;
+uint32_t locate_retry_at = 0;
+int shift_dx = 0, shift_dy = 0;
+
+sky::Framebuffer alloc_frame() {
+  sky::Framebuffer fb;
+  fb.w = board::kWidth;
+  fb.h = board::kHeight;
+  fb.px = (uint16_t *)ps_malloc(fb.w * fb.h * 2);
+  if (!fb.px) {
+    Serial.println("PSRAM allocation failed");
+    while (true) delay(1000);
+  }
+  fb.clear();
+  return fb;
+}
+
+void push(bool shifted) {
+  int dx = 0, dy = 0;
+  if (shifted) app.pixel_shift(time(nullptr), dx, dy);
+  shift_dx = dx;
+  shift_dy = dy;
+  sky::copy_shifted(frame, out, dx, dy);
+  display::push(out.px);
+}
+
+void show_message(const char *title, const char *detail, uint32_t ms) {
+  snprintf(message_title, sizeof message_title, "%s", title);
+  snprintf(message_detail, sizeof message_detail, "%s", detail ? detail : "");
+  message_until = millis() + ms;
+  screen = Screen::None;   // force a redraw
+}
+
+void restart_soon(uint32_t ms) { restart_at = millis() + ms; }
+
+void apply_settings(const sky::Settings &s, bool save) {
+  settings = s;
+  if (save) storage::save_settings(settings);
+  app.set_settings(settings);
+  const char *tz = sky::posix_tz_for(settings.tz_name);
+  if (connected) configTzTime(tz ? tz : "UTC0", "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+}
+
+bool locate_now() {
+  sky::Settings s = settings;
+  if (!geo::locate_by_ip(s)) return false;
+  s.location_manual = false;
+  apply_settings(s, true);
+  located = true;
+  return true;
+}
+
+void start_hotspot() {
+  WiFi.mode(have_creds ? WIFI_AP_STA : WIFI_AP);
+  WiFi.softAP(ap_ssid, ap_pass);
+  ap_running = true;
+  web::set_setup_mode(true);
+  Serial.printf("Hotspot %s / %s at %s\n", ap_ssid, ap_pass, WiFi.softAPIP().toString().c_str());
+}
+
+void stop_hotspot() {
+  if (!ap_running) return;
+  web::set_setup_mode(false);
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  ap_running = false;
+}
+
+void on_connected() {
+  connected = true;
+  stop_hotspot();
+  Serial.printf("Wi-Fi connected, IP %s\n", WiFi.localIP().toString().c_str());
+  MDNS.begin(kHostName);
+  MDNS.addService("http", "tcp", 80);
+  const char *tz = sky::posix_tz_for(settings.tz_name);
+  configTzTime(tz ? tz : "UTC0", "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+  if (!storage::link_shown()) link_until = millis() + kLinkShowMs;
+  if (!settings.location_manual && !located) {
+    if (!locate_now()) locate_retry_at = millis() + 60000;
+  }
+}
+
+void fill_status(JsonObject o) {
+  time_t now = time(nullptr);
+  char buf[32];
+  o["version"] = FW_VERSION;
+  o["time_valid"] = now > kMinValidTime;
+  o["utc"] = (long long)now;
+  sky::fmt_time(buf, sizeof buf, now, settings.clock24);
+  o["local_time"] = buf;
+  o["ntp_synced"] = ntp_synced;
+  o["face"] = app.face() == sky::Face::Moon ? "moon" : "sky";
+  o["view"] = app.view_name();
+  o["sun_alt"] = app.sun_alt();
+  o["brightness"] = app.brightness(now);
+  o["moon_phase"] = app.moon().phase_name;
+  o["moon_illum"] = app.moon().illum;
+  o["battery_mv"] = analogReadMilliVolts(board::BATTERY_ADC) * 2;
+  o["ssid"] = WiFi.SSID();
+  o["rssi"] = WiFi.RSSI();
+  o["ip"] = WiFi.localIP().toString();
+  o["uptime_s"] = millis() / 1000;
+  o["heap_free"] = ESP.getFreeHeap();
+  o["psram_free"] = ESP.getFreePsram();
+}
+
+void do_action(const String &what) {
+  time_t now = time(nullptr);
+  if (what == "next") app.next_view();
+  else if (what == "moon") app.show_face(sky::Face::Moon, now);
+  else if (what == "sky") app.show_face(sky::Face::Sky, now);
+  else if (what == "auto") app.clear_override();
+  else if (what == "link") link_until = millis() + 120000;
+  else if (what == "restart") restart_soon(500);
+}
+
+void setup_web() {
+  web::Hooks h;
+  h.get_settings = [] {
+    // The phone has opened the settings page: the link QR has done its job.
+    if (link_until) {
+      link_until = 0;
+      storage::set_link_shown(true);
+    }
+    return settings;
+  };
+  h.apply_settings = [](const sky::Settings &s) { apply_settings(s, true); };
+  h.fill_status = fill_status;
+  h.locate = locate_now;
+  h.action = do_action;
+  h.join_wifi = [](const String &ssid, const String &pass) {
+    storage::save_wifi(ssid.c_str(), pass.c_str());
+    show_message("Joining Wi-Fi", ssid.c_str(), 10000);
+    restart_soon(1500);
+  };
+  h.forget_wifi = [] {
+    storage::forget_wifi();
+    show_message("Wi-Fi forgotten", "Restarting", 10000);
+    restart_soon(1500);
+  };
+  h.ota_progress = [](int pct) {
+    ota_percent = pct;
+    if (pct < 0) {
+      ota_percent = -2;
+      show_message("Update failed", "", 5000);
+    } else {
+      sky::draw_progress(frame, "Updating", pct / 100.0f);
+      push(false);
+      screen = Screen::Ota;
+    }
+  };
+  web::begin(h);
+}
+
+void make_hotspot_credentials() {
+  uint8_t mac[6];
+  WiFi.macAddress(mac);
+  snprintf(ap_ssid, sizeof ap_ssid, "MoonDisplay-%02X%02X", mac[4], mac[5]);
+  const char *alphabet = "abcdefghjkmnpqrstuvwxyz23456789";   // no look-alike characters
+  for (int i = 0; i < 8; i++) ap_pass[i] = alphabet[esp_random() % 31];
+  ap_pass[8] = 0;
+}
+
+void draw_screen(Screen s) {
+  char url[40];
+  switch (s) {
+    case Screen::SetupWifi: sky::draw_setup_wifi(frame, ap_ssid, ap_pass); break;
+    case Screen::Connecting: sky::draw_message(frame, "Connecting", sta_ssid); break;
+    case Screen::NoWifi:
+      sky::draw_message(frame, "No Wi-Fi", "Hold the button 5 s to set up");
+      break;
+    case Screen::Link:
+      snprintf(url, sizeof url, "http://%s/", WiFi.localIP().toString().c_str());
+      sky::draw_setup_link(frame, url, "moon.local");
+      break;
+    case Screen::WaitTime: sky::draw_message(frame, "Setting the clock", ""); break;
+    case Screen::Message: sky::draw_message(frame, message_title, message_detail); break;
+    default: return;
+  }
+  push(false);
+}
+
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+  delay(100);
+  Serial.printf("\nSky display %s\n", FW_VERSION);
+
+  frame = alloc_frame();
+  scratch = alloc_frame();
+  out = alloc_frame();
+  sky::set_moon_maps(moon_albedo_bin, (const int8_t *)moon_slope_bin);
+
+  if (!display::begin()) Serial.println("Display init failed");
+  Wire.begin(board::I2C_SDA, board::I2C_SCL);
+  input::begin();
+  storage::begin();
+
+  settings = storage::load_settings();
+  app.begin(frame, scratch);
+  apply_settings(settings, false);
+
+  if (rtc::begin()) {
+    time_t t = rtc::read();
+    if (t > kMinValidTime) {
+      struct timeval tv = {t, 0};
+      settimeofday(&tv, nullptr);
+      Serial.println("Time restored from the RTC");
+    }
+  }
+  sntp_set_time_sync_notification_cb([](struct timeval *) { ntp_synced = true; });
+
+  make_hotspot_credentials();
+  setup_web();
+  WiFi.setHostname(kHostName);
+  have_creds = storage::load_wifi(sta_ssid, sizeof sta_ssid, sta_pass, sizeof sta_pass);
+  if (have_creds) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(sta_ssid, sta_pass);
+    connect_started = millis();
+  } else {
+    start_hotspot();
+  }
+}
+
+void loop() {
+  web::loop();
+  uint32_t ms = millis();
+  time_t now = time(nullptr);
+  bool time_ok = now > kMinValidTime;
+
+  if (restart_at && (int32_t)(ms - restart_at) >= 0) ESP.restart();
+
+  // Wi-Fi state.
+  bool up = WiFi.status() == WL_CONNECTED;
+  if (up && !connected) on_connected();
+  if (!up && connected) connected = false;   // auto-reconnect handles it; the RTC keeps time
+  if (connected && !located && !settings.location_manual && locate_retry_at && (int32_t)(ms - locate_retry_at) >= 0) {
+    if (!locate_now()) locate_retry_at = ms + 10 * 60000;
+  }
+  if (link_until && (int32_t)(ms - link_until) >= 0) {
+    link_until = 0;
+    storage::set_link_shown(true);
+  }
+
+  // Keep the RTC in step with NTP, at most every six hours.
+  if (ntp_synced && time_ok && now - rtc_written > 6 * 3600) {
+    rtc::write(now);
+    rtc_written = now;
+  }
+
+  // Button and touch.
+  switch (input::poll()) {
+    case input::Event::Tap:
+      if (screen == Screen::Link) {
+        link_until = 0;
+        storage::set_link_shown(true);
+      } else {
+        app.next_view();
+      }
+      break;
+    case input::Event::LongPress:
+      storage::forget_wifi();
+      show_message("Wi-Fi reset", "Restarting", 10000);
+      restart_soon(1500);
+      break;
+    default: break;
+  }
+  if (input::holding() && !restart_at) {
+    if (screen != Screen::Message) show_message("Keep holding", "to reset Wi-Fi", 400);
+    else message_until = ms + 400;
+  }
+
+  // Pick the screen.
+  Screen want;
+  if (ota_percent != -2) want = Screen::Ota;
+  else if (message_until && (int32_t)(message_until - ms) > 0) want = Screen::Message;
+  else if (!have_creds) want = Screen::SetupWifi;
+  else if (connected && link_until) want = Screen::Link;
+  else if (!time_ok) want = connected ? Screen::WaitTime
+                                     : (ms - connect_started < kConnectTimeoutMs ? Screen::Connecting : Screen::NoWifi);
+  else want = Screen::App;
+
+  if (want == Screen::App) {
+    if (screen != Screen::App) app.invalidate();
+    bool drew = app.update(now);
+    int dx, dy;
+    app.pixel_shift(now, dx, dy);
+    if (drew || screen != Screen::App || dx != shift_dx || dy != shift_dy) push(true);
+    display::set_brightness(app.brightness(now));
+  } else {
+    if (want != screen && want != Screen::Ota) draw_screen(want);
+    display::set_brightness(60);
+  }
+  screen = want;
+  delay(20);
+}

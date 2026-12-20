@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moon display setup</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0d12; --card:#151923; --line:#262c3a; --text:#e8eaf0; --dim:#9aa3b5; --accent:#9db4ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:440px; margin:0 auto; padding:24px 18px 40px; }
+  h1 { font-size:22px; margin:8px 0 4px; }
+  p { color:var(--dim); margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:6px; margin-bottom:16px; }
+  button.net { display:flex; justify-content:space-between; width:100%; padding:12px; background:none; border:0; color:var(--text); font:inherit; text-align:left; border-radius:10px; }
+  button.net:hover, button.net.sel { background:#1e2432; }
+  .bars { color:var(--dim); font-size:13px; }
+  label { display:block; font-size:14px; color:var(--dim); margin:12px 0 6px; }
+  input { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:#0f121a; color:var(--text); font:inherit; }
+  .go { width:100%; margin-top:18px; padding:13px; border:0; border-radius:12px; background:var(--accent); color:#0b0d12; font:600 16px system-ui; }
+  .msg { margin-top:14px; color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect to Wi-Fi</h1>
+  <p>Pick your home network. The display will join it and then show a code that opens its settings.</p>
+  <div class="card" id="nets"><div class="msg" style="padding:12px">Looking for networks…</div></div>
+  <label for="ssid">Network name</label>
+  <input id="ssid" autocomplete="off" autocapitalize="none">
+  <label for="pass">Password</label>
+  <input id="pass" type="password" autocomplete="current-password">
+  <button class="go" id="go">Connect</button>
+  <div class="msg" id="msg"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function bars(rssi) { return rssi > -60 ? '▂▄▆█' : rssi > -70 ? '▂▄▆' : rssi > -80 ? '▂▄' : '▂'; }
+async function scan() {
+  try {
+    const r = await fetch('/api/scan');
+    const { networks } = await r.json();
+    networks.sort((a, b) => b.rssi - a.rssi);
+    $('nets').innerHTML = '';
+    for (const n of networks) {
+      const b = document.createElement('button');
+      b.className = 'net';
+      b.innerHTML = `<span></span><span class="bars">${n.open ? 'open ' : ''}${bars(n.rssi)}</span>`;
+      b.firstChild.textContent = n.ssid;
+      b.onclick = () => {
+        document.querySelectorAll('.net').forEach(x => x.classList.remove('sel'));
+        b.classList.add('sel');
+        $('ssid').value = n.ssid;
+        $('pass').focus();
+      };
+      $('nets').appendChild(b);
+    }
+    if (!networks.length) $('nets').innerHTML = '<div class="msg" style="padding:12px">No networks found. Type the name below.</div>';
+  } catch (e) {
+    $('nets').innerHTML = '<div class="msg" style="padding:12px">Could not scan. Type the network name below.</div>';
+  }
+}
+$('go').onclick = async () => {
+  const ssid = $('ssid').value.trim();
+  if (!ssid) { $('msg').textContent = 'Enter the network name.'; return; }
+  $('go').disabled = true;
+  $('msg').textContent = 'Saving…';
+  try {
+    await fetch('/api/wifi', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                               body: JSON.stringify({ ssid, pass: $('pass').value }) });
+    $('msg').textContent = 'Saved. The display is restarting and joining ' + ssid +
+      '. Reconnect your phone to your home Wi-Fi, then scan the new code on the display.';
+  } catch (e) {
+    $('msg').textContent = 'Could not reach the display. Check you are still on its hotspot.';
+    $('go').disabled = false;
+  }
+};
+scan();
+</script>
+</body>
+</html>

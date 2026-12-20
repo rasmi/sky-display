@@ -1,0 +1,50 @@
+#include "platform/storage.h"
+
+#include <Preferences.h>
+
+namespace storage {
+
+namespace {
+Preferences g_prefs;
+// Bump when Settings changes layout; stored settings then fall back to defaults.
+const uint32_t kSettingsVersion = 1;
+}  // namespace
+
+void begin() { g_prefs.begin("sky", false); }
+
+sky::Settings load_settings() {
+  sky::Settings s;
+  if (g_prefs.getUInt("ver", 0) == kSettingsVersion && g_prefs.getBytesLength("settings") == sizeof(s)) {
+    g_prefs.getBytes("settings", &s, sizeof(s));
+  }
+  return s;
+}
+
+void save_settings(const sky::Settings &s) {
+  g_prefs.putBytes("settings", &s, sizeof(s));
+  g_prefs.putUInt("ver", kSettingsVersion);
+}
+
+bool load_wifi(char *ssid, int ssid_len, char *pass, int pass_len) {
+  if (!g_prefs.isKey("ssid")) return false;
+  g_prefs.getString("ssid", ssid, ssid_len);
+  g_prefs.getString("pass", pass, pass_len);
+  return ssid[0] != 0;
+}
+
+void save_wifi(const char *ssid, const char *pass) {
+  g_prefs.putString("ssid", ssid);
+  g_prefs.putString("pass", pass);
+  g_prefs.putBool("linkshown", false);
+}
+
+void forget_wifi() {
+  g_prefs.remove("ssid");
+  g_prefs.remove("pass");
+  g_prefs.putBool("linkshown", false);
+}
+
+bool link_shown() { return g_prefs.getBool("linkshown", false); }
+void set_link_shown(bool shown) { g_prefs.putBool("linkshown", shown); }
+
+}  // namespace storage

@@ -26,6 +26,8 @@ class App {
   void next_view();
   void show_face(Face f, time_t now, int minutes = 10);   // temporary override
   void clear_override() { override_until_ = 0; dirty_ = true; }
+  // Force a full redraw on the next update (after another screen covered the face).
+  void invalidate() { dirty_ = true; view_ = -1; moon_msg_ = -1; }
 
   Face face() const { return face_; }
   const char *view_name() const { return view_name_; }

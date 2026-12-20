@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moon display</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0d12; --card:#151923; --line:#262c3a; --text:#e8eaf0; --dim:#9aa3b5; --accent:#9db4ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:520px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:22px; margin:6px 0 2px; }
+  .sub { color:var(--dim); margin:0 0 16px; font-size:14px; }
+  h2 { font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:26px 4px 8px; font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:4px 14px; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .row > span { flex:1; }
+  .row small { display:block; color:var(--dim); font-size:13px; }
+  select, input[type=number], input[type=text], input[type=search] { padding:8px 10px; border-radius:9px; border:1px solid var(--line); background:#0f121a; color:var(--text); font:inherit; max-width:58%; }
+  input[type=range] { width:46%; }
+  input[type=checkbox] { width:22px; height:22px; accent-color:var(--accent); }
+  .buttons { display:flex; flex-wrap:wrap; gap:8px; padding:12px 0; }
+  button { padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:#1e2432; color:var(--text); font:inherit; }
+  button.primary { background:var(--accent); color:#0b0d12; border:0; font-weight:600; }
+  button.danger { color:#ff9c9c; }
+  iframe { width:100%; height:220px; border:0; border-radius:10px; margin:10px 0 4px; background:#0f121a; }
+  .results button { display:block; width:100%; text-align:left; margin:4px 0; }
+  .status { font-size:14px; color:var(--dim); padding:10px 0; }
+  .status b { color:var(--text); font-weight:500; }
+  .saved { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:#24304d; padding:9px 16px; border-radius:20px; font-size:14px; opacity:0; transition:opacity .3s; }
+  .saved.show { opacity:1; }
+  progress { width:100%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Moon display</h1>
+  <p class="sub" id="summary">Loading…</p>
+
+  <h2>Show now</h2>
+  <div class="card"><div class="buttons">
+    <button data-act="moon">Moon</button><button data-act="sky">Sky</button>
+    <button data-act="next">Next view</button><button data-act="auto">Back to schedule</button>
+  </div></div>
+
+  <h2>Location</h2>
+  <div class="card">
+    <div class="row"><span>Place<small id="place">–</small></span></div>
+    <iframe id="map" title="Map of the display's location" loading="lazy"></iframe>
+    <div class="row"><input type="search" id="q" placeholder="Search for a city" style="max-width:100%;flex:1"><button id="search">Search</button></div>
+    <div class="results" id="results"></div>
+    <div class="row"><span>Latitude</span><input type="number" step="0.0001" id="lat"></div>
+    <div class="row"><span>Longitude</span><input type="number" step="0.0001" id="lon"></div>
+    <div class="row"><span>Time zone</span><select id="tz_name"></select></div>
+    <div class="buttons">
+      <button class="primary" id="savePlace">Save location</button>
+      <button id="phoneTz">Use this phone's time zone</button>
+      <button id="ipLocate">Find by internet address</button>
+    </div>
+  </div>
+
+  <h2>Schedule</h2>
+  <div class="card">
+    <div class="row"><span>Face<small>Auto shows the sky from dusk to sunrise</small></span>
+      <select id="face_mode" data-num><option value="0">Auto</option><option value="1">Always Moon</option><option value="2">Always sky</option><option value="3">Take turns</option></select></div>
+    <div class="row"><span>Take turns every (minutes)</span><input type="number" id="rotate_min" data-num min="1" max="720"></div>
+    <div class="row"><span>Each view or message (seconds)</span><input type="number" id="view_secs" data-num min="5" max="600"></div>
+    <div class="row"><span>Clock</span><select id="clock24" data-bool><option value="false">12-hour</option><option value="true">24-hour</option></select></div>
+  </div>
+
+  <h2>Screen</h2>
+  <div class="card">
+    <div class="row"><span>Day brightness <small id="bright_day_v"></small></span><input type="range" id="bright_day" data-num min="5" max="100"></div>
+    <div class="row"><span>Night brightness <small id="bright_night_v"></small></span><input type="range" id="bright_night" data-num min="1" max="100"></div>
+    <div class="row"><span>Screen off from</span><select id="off_start" data-num></select></div>
+    <div class="row"><span>Screen on again at</span><select id="off_end" data-num></select></div>
+    <div class="row"><span>Red light<small>Keeps eyes adapted to the dark</small></span>
+      <select id="red_mode" data-num><option value="0">Off</option><option value="2">At night</option><option value="1">Always</option></select></div>
+  </div>
+
+  <h2>Moon</h2>
+  <div class="card">
+    <div class="row"><span>Orientation</span><select id="moon_north_up" data-bool><option value="false">As in your sky</option><option value="true">North up</option></select></div>
+    <div class="row"><span>Text around the rim</span><input type="checkbox" id="moon_ring"></div>
+    <div class="row"><span>Earthshine <small id="earthshine_v"></small></span><input type="range" id="earthshine" data-num min="0" max="100"></div>
+  </div>
+
+  <h2>Sky</h2>
+  <div class="card">
+    <div class="row"><span>The screen faces<small>The chart's bottom edge matches this horizon</small></span>
+      <select id="facing_az" data-num><option value="0">North</option><option value="45">Northeast</option><option value="90">East</option><option value="135">Southeast</option><option value="180">South</option><option value="225">Southwest</option><option value="270">West</option><option value="315">Northwest</option></select></div>
+    <div class="row"><span>Faintest stars <small id="mag_limit_v"></small></span><input type="range" id="mag_limit" data-num min="2" max="6" step="0.5"></div>
+    <div class="row"><span>Constellation lines</span><input type="checkbox" id="const_lines"></div>
+    <div class="row"><span>Constellation names</span><input type="checkbox" id="const_names"></div>
+    <div class="row"><span>Bright star names</span><input type="checkbox" id="star_names"></div>
+  </div>
+
+  <h2>Device</h2>
+  <div class="card">
+    <div class="status" id="status"></div>
+    <div class="row"><span>Firmware update<small>Choose a firmware.bin built with PlatformIO</small></span><input type="file" id="fw" accept=".bin" style="max-width:50%"></div>
+    <progress id="fwprog" value="0" max="100" hidden></progress>
+    <div class="buttons">
+      <button id="upload">Install update</button>
+      <button data-act="link">Show this page's code</button>
+      <button data-act="restart">Restart</button>
+      <button class="danger" id="forget">Forget Wi-Fi</button>
+    </div>
+  </div>
+</main>
+<div class="saved" id="saved">Saved</div>
+<script>
+const $ = id => document.getElementById(id);
+let S = {};
+const plainKeys = ['face_mode','rotate_min','view_secs','clock24','bright_day','bright_night','off_start','off_end','red_mode',
+                   'moon_north_up','moon_ring','earthshine','facing_az','mag_limit','const_lines','const_names','star_names'];
+
+function toast(t = 'Saved') { const s = $('saved'); s.textContent = t; s.classList.add('show'); setTimeout(() => s.classList.remove('show'), 1400); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+function hours(sel) {
+  sel.innerHTML = '<option value="-1">Never</option>' +
+    [...Array(24).keys()].map(h => `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`).join('');
+}
+function labels() {
+  $('bright_day_v').textContent = $('bright_day').value + '%';
+  $('bright_night_v').textContent = $('bright_night').value + '%';
+  $('earthshine_v').textContent = $('earthshine').value + '%';
+  $('mag_limit_v').textContent = 'magnitude ' + $('mag_limit').value;
+}
+function showPlace() {
+  $('place').textContent = (S.city ? S.city + ' · ' : '') + `${(+S.lat).toFixed(3)}, ${(+S.lon).toFixed(3)} · ${S.tz_name}` +
+    (S.location_manual ? ' (set by you)' : S.location_set ? ' (from internet address)' : ' (not set yet)');
+  const d = 0.25, la = +S.lat, lo = +S.lon;
+  $('map').src = `https://www.openstreetmap.org/export/embed.html?bbox=${lo - d},${la - d},${lo + d},${la + d}&marker=${la},${lo}`;
+  $('lat').value = S.lat; $('lon').value = S.lon; $('tz_name').value = S.tz_name;
+}
+function fill() {
+  for (const k of plainKeys) {
+    const el = $(k);
+    if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = String(S[k]);
+  }
+  labels(); showPlace();
+}
+async function save(partial) { S = await api('/api/settings', partial); fill(); toast(); }
+
+for (const k of plainKeys) {
+  const el = $(k);
+  el.addEventListener('input', labels);
+  el.addEventListener('change', () => {
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if ('num' in el.dataset) v = Number(v);
+    if ('bool' in el.dataset) v = v === 'true';
+    save({ [k]: v });
+  });
+}
+document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => { await api('/api/action?do=' + b.dataset.act, {}); toast('Done'); });
+
+$('search').onclick = async () => {
+  const q = $('q').value.trim(); if (!q) return;
+  $('results').textContent = 'Searching…';
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&q=' + encodeURIComponent(q));
+    const list = await r.json();
+    $('results').innerHTML = '';
+    for (const p of list) {
+      const b = document.createElement('button');
+      b.textContent = p.display_name;
+      b.onclick = () => {
+        S.lat = +(+p.lat).toFixed(4); S.lon = +(+p.lon).toFixed(4);
+        S.city = p.display_name.split(',').slice(0, 2).join(',').trim().slice(0, 47);
+        showPlace(); $('results').innerHTML = '';
+      };
+      $('results').appendChild(b);
+    }
+    if (!list.length) $('results').textContent = 'No places found.';
+  } catch (e) { $('results').textContent = 'Search needs an internet connection on this phone.'; }
+};
+$('lat').onchange = () => { S.lat = +$('lat').value; S.city = ''; showPlace(); };
+$('lon').onchange = () => { S.lon = +$('lon').value; S.city = ''; showPlace(); };
+$('tz_name').onchange = () => { S.tz_name = $('tz_name').value; };
+$('phoneTz').onclick = () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if ([...$('tz_name').options].some(o => o.value === tz)) { $('tz_name').value = tz; S.tz_name = tz; showPlace(); }
+  else toast('Time zone ' + tz + ' not in the list');
+};
+$('savePlace').onclick = () => save({ lat: +$('lat').value, lon: +$('lon').value, city: S.city || '', tz_name: $('tz_name').value, location_manual: true });
+$('ipLocate').onclick = async () => {
+  try { const r = await api('/api/locate', {}); S = r.settings; fill(); toast('Located'); }
+  catch (e) { toast('Lookup failed'); }
+};
+$('forget').onclick = async () => {
+  if (!confirm('Forget the Wi-Fi network? The display will restart into setup mode.')) return;
+  await api('/api/forget-wifi', {});
+};
+$('upload').onclick = () => {
+  const f = $('fw').files[0];
+  if (!f) { toast('Choose a .bin file first'); return; }
+  const fd = new FormData(); fd.append('firmware', f, f.name);
+  const x = new XMLHttpRequest();
+  x.open('POST', '/update');
+  x.setRequestHeader('X-Firmware-Size', f.size);
+  $('fwprog').hidden = false;
+  x.upload.onprogress = e => { if (e.lengthComputable) $('fwprog').value = 100 * e.loaded / e.total; };
+  x.onload = () => toast(x.status === 200 ? 'Updated, restarting' : 'Update failed: ' + x.responseText);
+  x.onerror = () => toast('Update failed');
+  x.send(fd);
+};
+
+async function status() {
+  try {
+    const s = await api('/api/status');
+    $('summary').textContent = `${s.local_time} · showing ${s.view || s.face} · ${s.moon_phase} ${Math.round(s.moon_illum * 100)}%`;
+    $('status').innerHTML = [
+      ['Firmware', s.version], ['Wi-Fi', `${s.ssid} (${s.rssi} dBm)`], ['Address', s.ip],
+      ['Clock', s.time_valid ? (s.ntp_synced ? 'set from the internet' : 'from the backup clock') : 'not set'],
+      ['Sun', s.sun_alt.toFixed(1) + '°'], ['Brightness', s.brightness + '%'],
+      ['Battery', s.battery_mv > 2500 ? (s.battery_mv / 1000).toFixed(2) + ' V' : 'none'],
+      ['Up for', Math.round(s.uptime_s / 3600 * 10) / 10 + ' h'],
+    ].map(([k, v]) => `${k}: <b>${v}</b>`).join('<br>');
+  } catch (e) { $('summary').textContent = 'Cannot reach the display.'; }
+}
+
+(async () => {
+  hours($('off_start')); hours($('off_end'));
+  const tzs = await api('/api/timezones');
+  $('tz_name').innerHTML = tzs.map(t => `<option>${t}</option>`).join('');
+  S = await api('/api/settings');
+  fill(); status(); setInterval(status, 15000);
+})();
+</script>
+</body>
+</html>
