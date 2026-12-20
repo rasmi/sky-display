@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+tools/preview/build/
+preview-out/
+src/platform/web_index_gz.h
+__pycache__/
