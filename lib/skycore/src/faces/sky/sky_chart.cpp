@@ -153,8 +153,9 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
   tw = tw < 0 ? 0 : (tw > 1 ? 1 : tw);
   Rgb centre = mix(Rgb(0, 0, 0), Rgb(18, 40, 92), tw * tw);
   Rgb edge = mix(Rgb(4, 7, 16), Rgb(40, 70, 130), tw * tw);
-  fill_disc_gradient(fb, kCx, kCy, g_horizon, centre, edge);
-  stroke_circle(fb, kCx, kCy, g_horizon, 1.2f, Rgb(70, 85, 115), 255);
+  // No outline at the horizon. Without the compass the sky tint runs past the screen edge, so
+  // the chart has no visible rim; with it, the tinted disc ends at the horizon.
+  fill_disc_gradient(fb, kCx, kCy, s.sky_compass ? g_horizon : 240, centre, edge);
   // Altitude rings at 30 and 60 degrees, very faint.
   stroke_circle(fb, kCx, kCy, g_horizon * 2 / 3.0f, 1.0f, Rgb(40, 50, 70), 90);
   stroke_circle(fb, kCx, kCy, g_horizon / 3.0f, 1.0f, Rgb(40, 50, 70), 90);
