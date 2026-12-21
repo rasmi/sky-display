@@ -13,8 +13,7 @@ const int kCx = 233, kCy = 233;
 }
 
 float moon_face_radius(const MoonInfo &m, const Settings &s) {
-  // 229 px keeps the limb on screen when the pixel shift moves the image by 4 px.
-  return s.moon_ring ? (float)(172.0 * 384400.0 / m.dist_km) : 229.0f;
+  return s.moon_ring ? (float)(172.0 * 384400.0 / m.dist_km) : full_disc_radius(s);
 }
 
 void draw_moon_base(Framebuffer &fb, const MoonInfo &m, const Settings &s) {

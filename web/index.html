@@ -91,6 +91,7 @@
   <div class="card">
     <div class="row"><span>Daytime <small id="bright_day_v"></small></span><input type="range" id="bright_day" min="5" max="100"></div>
     <div class="row"><span>Night <small id="bright_night_v"></small></span><input type="range" id="bright_night" min="1" max="100"></div>
+    <div class="row"><span>Edge margin <small id="edge_margin_v"></small></span><input type="range" id="edge_margin" min="0" max="40"></div>
     <div class="row"><span>Red at night<small>Easier on dark-adapted eyes</small></span><label class="sw"><input type="checkbox" id="red"><i></i></label></div>
     <div class="row"><span>Turn off</span><span style="flex:none"><select id="off_start"></select> to <select id="off_end"></select></span></div>
   </div>
@@ -170,6 +171,7 @@ function valueLabels() {
   $('bright_night_v').textContent = $('bright_night').value + '%';
   $('earthshine_v').textContent = $('earthshine').value + '%';
   $('mag_limit_v').textContent = 'magnitude ' + $('mag_limit').value;
+  $('edge_margin_v').textContent = $('edge_margin').value + ' px';
 }
 function showPlace() {
   const where = S.city || `${(+S.lat).toFixed(3)}, ${(+S.lon).toFixed(3)}`;
@@ -189,6 +191,7 @@ function fill() {
   $('rotateRow').hidden = S.face_mode !== 3;
   for (const k of switches) $(k).checked = !!S[k];
   for (const k of numbers) $(k).value = String(S[k]);
+  $('edge_margin').value = String(S.edge_margin ?? 4);
   $('sky_labels').checked = !!S.sky_labels;
   $('red').checked = S.red_mode !== 0;
   valueLabels(); showPlace();
@@ -204,6 +207,16 @@ for (const k of numbers) {
 // One switch for all names on the chart.
 $('sky_labels').onchange = () => { const on = $('sky_labels').checked; save({ sky_labels: on, const_names: on, star_names: on }); };
 $('red').onchange = () => save({ red_mode: $('red').checked ? 2 : 0 });
+// The edge margin applies while the slider moves, so you can watch the display as you drag.
+$('edge_margin').addEventListener('input', () => {
+  valueLabels();
+  clearTimeout(save.edge);
+  save.edge = setTimeout(async () => {
+    try { S = await api('/api/settings', { edge_margin: Number($('edge_margin').value) }); }
+    catch (e) { toast('Could not save'); }
+  }, 250);
+});
+$('edge_margin').addEventListener('change', () => { clearTimeout(save.edge); save({ edge_margin: Number($('edge_margin').value) }); });
 $('next').onclick = async () => { await api('/api/action?do=next', {}); toast('Next view'); setTimeout(status, 1500); };
 document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => { await api('/api/action?do=' + b.dataset.act, {}); toast('Done'); });
 

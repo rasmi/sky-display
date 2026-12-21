@@ -34,7 +34,8 @@ void App::set_settings(const Settings &s) {
   }
   if (old.face_mode != s.face_mode || old.rotate_min != s.rotate_min) override_until_ = 0;   // the choice wins
   // The Moon is drawn smaller to leave room when the edge text is on.
-  if (old.moon_north_up != s.moon_north_up || old.earthshine != s.earthshine || old.moon_ring != s.moon_ring)
+  if (old.moon_north_up != s.moon_north_up || old.earthshine != s.earthshine || old.moon_ring != s.moon_ring ||
+      old.edge_margin != s.edge_margin)
     moon_base_ok_ = false;
   if (old.clock24 != s.clock24 || old.mag_limit != s.mag_limit || old.moon_north_up != s.moon_north_up)
     highlights_stale_ = true;
@@ -44,7 +45,8 @@ void App::set_settings(const Settings &s) {
                old.earthshine != s.earthshine || old.facing_az != s.facing_az || old.mag_limit != s.mag_limit ||
                old.const_lines != s.const_lines || old.const_names != s.const_names ||
                old.star_names != s.star_names || old.sky_labels != s.sky_labels ||
-               old.sky_compass != s.sky_compass || old.sky_cards != s.sky_cards || old.view_secs != s.view_secs;
+               old.sky_compass != s.sky_compass || old.sky_cards != s.sky_cards || old.view_secs != s.view_secs ||
+               old.edge_margin != s.edge_margin;
   if (looks) {
     dirty_ = true;
     view_ = -1;

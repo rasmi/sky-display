@@ -12,8 +12,8 @@ namespace sky {
 namespace {
 
 const float kCx = 233, kCy = 233;
-// Horizon radius: smaller when the compass letters need the rim, otherwise nearly the whole
-// screen (leaving room for the pixel shift).
+// Horizon radius: smaller when the compass letters need the rim, otherwise the whole screen
+// but for the edge margin and room for the pixel shift.
 float g_horizon = 229;
 
 struct Proj {
@@ -139,7 +139,7 @@ float draw_chart_planet(Framebuffer &fb, astro_body_t b, time_t t, const Observe
 
 void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settings &s, bool preview) {
   fb.clear();
-  g_horizon = s.sky_compass ? 211 : 229;
+  g_horizon = s.sky_compass ? 211 : full_disc_radius(s);
   Proj pj;
   pj.sinF = (float)sin(s.facing_az * kDeg);
   pj.cosF = (float)cos(s.facing_az * kDeg);

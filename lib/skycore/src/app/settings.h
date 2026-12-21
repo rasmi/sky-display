@@ -43,6 +43,17 @@ struct Settings {
   bool sky_labels = false;       // names of planets, bright stars and constellations
   bool sky_compass = false;      // N/E/S/W letters around the rim; off lets the chart fill the screen
   bool sky_cards = true;         // between charts, show cards for tonight's planets and events
+
+  // Screen edge. Black gap in pixels between the edge of the screen and a full-size Moon or
+  // sky chart, at the farthest point of the pixel shift (it is wider on the other side).
+  uint8_t edge_margin = 4;
 };
+
+// Radius of a Moon or sky chart that fills the screen but for the edge margin. The 4 px taken
+// off the 233 px half-width keep the edge on screen when the pixel shift moves the image 4 px.
+inline float full_disc_radius(const Settings &s) {
+  int m = s.edge_margin > 40 ? 40 : s.edge_margin;
+  return (float)(233 - 4 - m);
+}
 
 }  // namespace sky

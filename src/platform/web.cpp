@@ -219,6 +219,7 @@ void settings_to_json(const sky::Settings &s, JsonObject o) {
   o["sky_compass"] = s.sky_compass;
   o["sky_labels"] = s.sky_labels;
   o["sky_cards"] = s.sky_cards;
+  o["edge_margin"] = s.edge_margin;
 }
 
 void settings_from_json(JsonObjectConst o, sky::Settings &s) {
@@ -252,6 +253,7 @@ void settings_from_json(JsonObjectConst o, sky::Settings &s) {
   if (o["sky_compass"].is<bool>()) s.sky_compass = o["sky_compass"];
   if (o["sky_labels"].is<bool>()) s.sky_labels = o["sky_labels"];
   if (o["sky_cards"].is<bool>()) s.sky_cards = o["sky_cards"];
+  if (o["edge_margin"].is<int>()) s.edge_margin = clampi(o["edge_margin"], 0, 40);
 }
 
 void begin(const Hooks &hooks) {
