@@ -542,9 +542,11 @@ void setup() {
     start_hotspot();
   }
   setup_web();
-  // Lowest priority on the loop's core: it draws whenever the loop is waiting, and the loop
-  // (web page, touch) always goes first.
-  xTaskCreatePinnedToCore(render_task, "render", 16384, nullptr, tskIDLE_PRIORITY, nullptr, ARDUINO_RUNNING_CORE);
+  // On the loop's core, one step below it: it draws whenever the loop is waiting, and the loop
+  // (web page, touch) always goes first. (At idle priority it shared the core with the idle task
+  // and drew at half speed.)
+  vTaskPrioritySet(nullptr, 2);
+  xTaskCreatePinnedToCore(render_task, "render", 16384, nullptr, 1, nullptr, ARDUINO_RUNNING_CORE);
 }
 
 void loop() {

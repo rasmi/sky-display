@@ -33,7 +33,9 @@ void App::set_settings(const Settings &s) {
     return;
   }
   if (old.face_mode != s.face_mode || old.rotate_min != s.rotate_min) override_until_ = 0;   // the choice wins
-  if (old.moon_north_up != s.moon_north_up || old.earthshine != s.earthshine) moon_base_ok_ = false;
+  // The Moon is drawn smaller to leave room when the edge text is on.
+  if (old.moon_north_up != s.moon_north_up || old.earthshine != s.earthshine || old.moon_ring != s.moon_ring)
+    moon_base_ok_ = false;
   if (old.clock24 != s.clock24 || old.mag_limit != s.mag_limit || old.moon_north_up != s.moon_north_up)
     highlights_stale_ = true;
   if (old.sky_cards != s.sky_cards) sky_epoch_ = 0;
