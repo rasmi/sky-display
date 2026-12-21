@@ -46,7 +46,7 @@ void App::set_settings(const Settings &s) {
                old.const_lines != s.const_lines || old.const_names != s.const_names ||
                old.star_names != s.star_names || old.sky_labels != s.sky_labels ||
                old.sky_compass != s.sky_compass || old.sky_cards != s.sky_cards || old.view_secs != s.view_secs ||
-               old.edge_margin != s.edge_margin;
+               old.edge_margin != s.edge_margin || old.card_margin != s.card_margin;
   if (looks) {
     dirty_ = true;
     view_ = -1;

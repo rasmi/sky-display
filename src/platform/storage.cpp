@@ -7,7 +7,7 @@ namespace storage {
 namespace {
 Preferences g_prefs;
 // Bump when Settings changes layout; stored settings then fall back to defaults.
-const uint32_t kSettingsVersion = 5;
+const uint32_t kSettingsVersion = 6;
 }  // namespace
 
 void begin() { g_prefs.begin("sky", false); }
@@ -15,12 +15,13 @@ void begin() { g_prefs.begin("sky", false); }
 sky::Settings load_settings() {
   sky::Settings s;
   uint32_t ver = g_prefs.getUInt("ver", 0);
-  // Versions 3 and 4 are the same layout without fields that now sit in what was padding:
-  // sky_cards (added in 4) and edge_margin (added in 5).
+  // Versions 3 to 5 are the same layout without fields that now sit in what was padding:
+  // sky_cards (added in 4), edge_margin (5) and card_margin (6).
   if (ver >= 3 && ver <= kSettingsVersion && g_prefs.getBytesLength("settings") == sizeof(s)) {
     g_prefs.getBytes("settings", &s, sizeof(s));
     if (ver < 4) s.sky_cards = sky::Settings().sky_cards;
     if (ver < 5) s.edge_margin = sky::Settings().edge_margin;
+    if (ver < 6) s.card_margin = sky::Settings().card_margin;
   }
   return s;
 }

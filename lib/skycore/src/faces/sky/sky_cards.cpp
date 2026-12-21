@@ -115,21 +115,25 @@ void draw_planet_card(Framebuffer &fb, const PlanetCard &c, const NightPlan &pla
                       const Settings &s) {
   fb.clear();
   Rgb tint = planet_colour(c.body);
-  draw_text(fb, FONT_L, kCx, 82, body_name(c.body), mix(tint, Rgb(255, 255, 255), 0.4f), Align::Center);
+  int y = c.body == BODY_JUPITER ? 322 : 306;   // first text row
+  // The title and the text rows move in by the card margin; the planet between them shrinks.
+  // Jupiter's moon diagram (from y 250) moves with the text.
+  CardSqueeze sq(82, c.body == BODY_JUPITER ? 250.0f : (float)y, s);
+  draw_text(fb, FONT_L, kCx, sq.yi(82), body_name(c.body), mix(tint, Rgb(255, 255, 255), 0.4f), Align::Center);
 
   SphereGeom g = planet_geom(c.body, plan.view, obs, true);
   int disc_y = 185;
   if (c.body == BODY_SATURN) {
-    render_planet(fb, kCx, disc_y, 44, c.body, g, 1.25f);
+    render_planet(fb, kCx, sq.y(disc_y), 44 * sq.k, c.body, g, 1.25f);
   } else if (c.body == BODY_JUPITER) {
-    render_planet(fb, kCx, disc_y - 8, 58, c.body, g, 1.25f);
-    draw_jupiter_moons(fb, plan.view, obs, 262);
+    render_planet(fb, kCx, sq.y(disc_y - 8), 58 * sq.k, c.body, g, 1.25f);
+    draw_jupiter_moons(fb, plan.view, obs, sq.yi(262));
   } else {
-    render_planet(fb, kCx, disc_y, 66, c.body, g, 1.2f);
+    render_planet(fb, kCx, sq.y(disc_y), 66 * sq.k, c.body, g, 1.2f);
   }
+  y = sq.yi((float)y);
 
   char a[24], b[24], l1[64], l2[64], l3[64], mag[16], dir[16];
-  int y = c.body == BODY_JUPITER ? 322 : 306;
   auto lower_dir = [&](double az) {
     snprintf(dir, sizeof dir, "%s", compass_name(az));
     for (char *p = dir; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32;

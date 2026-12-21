@@ -125,21 +125,24 @@ int find_highlights(const NightPlan &plan, const Observer &obs, const Settings &
 
 void draw_highlight(Framebuffer &fb, const Highlight &h, const Observer &obs, const Settings &s) {
   fb.clear();
-  draw_text(fb, FONT_S, kCx, 70, "TONIGHT", Rgb(140, 150, 175), Align::Center);
-  draw_text(fb, FONT_L, kCx, 108, h.title, Rgb(235, 235, 240), Align::Center);
-  const int gy = 210;
+  // The heading and the two text rows move in by the card margin; the picture between shrinks.
+  CardSqueeze sq(108, 330, s);
+  const float k = sq.k;
+  draw_text(fb, FONT_S, kCx, sq.yi(70), "TONIGHT", Rgb(140, 150, 175), Align::Center);
+  draw_text(fb, FONT_L, kCx, sq.yi(108), h.title, Rgb(235, 235, 240), Align::Center);
+  const float gy = sq.y(210);
   switch (h.kind) {
     case HighlightKind::LunarEclipse: {
       MoonInfo m = moon_info(h.when, obs, false);
       MoonStyle ms;
       ms.north_up = s.moon_north_up;
-      render_moon(fb, kCx, gy, 72, m, ms);
+      render_moon(fb, kCx, gy, 72 * k, m, ms);
       break;
     }
     case HighlightKind::Conjunction: {
       BodyPos pa = body_pos(h.a, h.when, obs), pb = body_pos(h.b, h.when, obs);
       double mid_az = pa.az + remainder(pb.az - pa.az, 360.0) / 2, mid_alt = (pa.alt + pb.alt) / 2;
-      double scale = fmin(150.0 / fmax(h.value, 0.1), 60.0);   // pixels per degree
+      double scale = fmin(150.0 / fmax(h.value, 0.1), 60.0) * k;   // pixels per degree
       const BodyPos *ps[2] = {&pa, &pb};
       for (int i = 0; i < 2; i++) {
         const BodyPos &p = *ps[i];
@@ -147,7 +150,7 @@ void draw_highlight(Framebuffer &fb, const Highlight &h, const Observer &obs, co
         float y = gy - (float)((p.alt - mid_alt) * scale);
         if (p.body == BODY_MOON) {
           MoonInfo m = moon_info(h.when, obs, false);
-          float r = (float)fmax(8.0, fmin(40.0, 0.26 * scale));
+          float r = (float)fmax(8.0, fmin(40.0 * k, 0.26 * scale));
           MoonStyle ms;
           ms.relief = 0.5f;
           render_moon(fb, x, y, r, m, ms);
@@ -164,7 +167,7 @@ void draw_highlight(Framebuffer &fb, const Highlight &h, const Observer &obs, co
     case HighlightKind::Opposition:
     case HighlightKind::Elongation: {
       SphereGeom g = planet_geom(h.a, h.when, obs, true);
-      render_planet(fb, kCx, gy, h.a == BODY_SATURN ? 40 : 58, h.a, g, 1.25f);
+      render_planet(fb, kCx, gy, (h.a == BODY_SATURN ? 40 : 58) * k, h.a, g, 1.25f);
       break;
     }
     case HighlightKind::Meteors: {
@@ -172,9 +175,9 @@ void draw_highlight(Framebuffer &fb, const Highlight &h, const Observer &obs, co
       const float ang[7] = {15, 70, 130, 175, 230, 280, 330};
       const float len[7] = {42, 30, 48, 34, 46, 38, 30};
       for (int i = 0; i < 7; i++) {
-        float a = ang[i] * (float)kDeg, r0 = 22 + (i % 3) * 8.0f;
+        float a = ang[i] * (float)kDeg, r0 = (22 + (i % 3) * 8.0f) * k, l = len[i] * k;
         float x0 = kCx + cosf(a) * r0, y0 = gy + sinf(a) * r0;
-        float x1 = kCx + cosf(a) * (r0 + len[i]), y1 = gy + sinf(a) * (r0 + len[i]);
+        float x1 = kCx + cosf(a) * (r0 + l), y1 = gy + sinf(a) * (r0 + l);
         // Bright head fading to a faint tail.
         for (int k = 0; k < 8; k++) {
           float t0 = k / 8.0f, t1 = (k + 1) / 8.0f;
@@ -186,8 +189,8 @@ void draw_highlight(Framebuffer &fb, const Highlight &h, const Observer &obs, co
       break;
     }
   }
-  draw_text(fb, FONT_M, kCx, 330, h.line1, Rgb(215, 218, 228), Align::Center);
-  draw_text(fb, FONT_M, kCx, 360, h.line2, Rgb(160, 165, 180), Align::Center);
+  draw_text(fb, FONT_M, kCx, sq.yi(330), h.line1, Rgb(215, 218, 228), Align::Center);
+  draw_text(fb, FONT_M, kCx, sq.yi(360), h.line2, Rgb(160, 165, 180), Align::Center);
 }
 
 }  // namespace sky
