@@ -12,8 +12,8 @@ namespace sky {
 namespace {
 
 const float kCx = 233, kCy = 233;
-// Horizon radius: smaller when the compass letters need the rim, otherwise the whole screen
-// but for the edge margin and room for the pixel shift.
+// Horizon radius: smaller when the compass letters need the rim, otherwise the whole screen but
+// for room for the pixel shift.
 float g_horizon = 229;
 
 struct Proj {
@@ -139,7 +139,10 @@ float draw_chart_planet(Framebuffer &fb, astro_body_t b, time_t t, const Observe
 
 void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settings &s, bool preview) {
   fb.clear();
-  g_horizon = s.sky_compass ? 211 : full_disc_radius(s);
+  // The compass ring moves in by the edge margin, plus 2 px so the bottom letters stay on
+  // screen at the farthest pixel shift. Without it the chart fills the screen.
+  const int inset = s.sky_compass ? 2 + edge_margin_px(s) : 0;
+  g_horizon = s.sky_compass ? 211 - inset : 229;
   Proj pj;
   pj.sinF = (float)sin(s.facing_az * kDeg);
   pj.cosF = (float)cos(s.facing_az * kDeg);
@@ -278,7 +281,7 @@ void draw_sky_chart(Framebuffer &fb, time_t t, const Observer &obs, const Settin
     double a = i * 90.0 - s.facing_az;    // azimuth relative to the facing direction
     double screen = fmod(180.0 - a + 720.0, 360.0);   // clockwise from the top of the screen
     bool bottom = screen > 90 && screen < 270;
-    draw_text_arc(fb, FONT_M, kCx, kCy, bottom ? 230 : 216, (float)screen, dirs[i],
+    draw_text_arc(fb, FONT_M, kCx, kCy, (bottom ? 230 : 216) - inset, (float)screen, dirs[i],
                   i == 0 ? Rgb(255, 150, 130) : Rgb(170, 180, 200), bottom, 230);
   }
   for (int i = 0; i < 4; i++) {   // small ticks for NE, SE, SW, NW

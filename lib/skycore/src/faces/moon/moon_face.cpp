@@ -13,7 +13,8 @@ const int kCx = 233, kCy = 233;
 }
 
 float moon_face_radius(const MoonInfo &m, const Settings &s) {
-  return s.moon_ring ? (float)(172.0 * 384400.0 / m.dist_km) : full_disc_radius(s);
+  // With the text ring, the disc and the ring both move in by the edge margin.
+  return s.moon_ring ? (float)(172.0 * 384400.0 / m.dist_km) - edge_margin_px(s) : full_disc_radius(s);
 }
 
 void draw_moon_base(Framebuffer &fb, const MoonInfo &m, const Settings &s) {
@@ -63,9 +64,9 @@ int moon_messages(const MoonInfo &m, const Settings &s, char out[][64], int max)
   return n;
 }
 
-void draw_moon_ring(Framebuffer &fb, const MoonInfo &m, const char *text, int alpha) {
+void draw_moon_ring(Framebuffer &fb, const MoonInfo &m, const Settings &s, const char *text, int alpha) {
   (void)m;
-  draw_text_arc(fb, FONT_M, kCx, kCy, 214, 180, text, Rgb(200, 200, 205), true, alpha);
+  draw_text_arc(fb, FONT_M, kCx, kCy, 214 - edge_margin_px(s), 180, text, Rgb(200, 200, 205), true, alpha);
 }
 
 }  // namespace sky

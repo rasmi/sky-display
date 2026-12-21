@@ -128,7 +128,7 @@ void App::draw_moon_face(time_t now) {
   int msg = n ? (int)((now / (settings_.view_secs ? settings_.view_secs : 25) + view_step_) % n) : -1;
   if (!dirty_ && msg == moon_msg_) return;
   memcpy(frame_.px, scratch_.px, (size_t)frame_.w * frame_.h * 2);
-  if (msg >= 0) draw_moon_ring(frame_, moon_, msgs[msg]);
+  if (msg >= 0) draw_moon_ring(frame_, moon_, settings_, msgs[msg]);
   moon_msg_ = msg;
   view_name_ = "moon";
   dirty_ = true;

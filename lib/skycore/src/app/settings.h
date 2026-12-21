@@ -44,16 +44,15 @@ struct Settings {
   bool sky_compass = false;      // N/E/S/W letters around the rim; off lets the chart fill the screen
   bool sky_cards = true;         // between charts, show cards for tonight's planets and events
 
-  // Screen edge. Black gap in pixels between the edge of the screen and a full-size Moon or
-  // sky chart, at the farthest point of the pixel shift (it is wider on the other side).
+  // Screen edge. Pixels the Moon, its text ring and the compass ring move in from the edge.
+  // For the Moon alone it is the black gap left at the farthest point of the pixel shift.
+  // The sky chart without the compass ignores it and fills the screen.
   uint8_t edge_margin = 4;
 };
 
-// Radius of a Moon or sky chart that fills the screen but for the edge margin. The 4 px taken
-// off the 233 px half-width keep the edge on screen when the pixel shift moves the image 4 px.
-inline float full_disc_radius(const Settings &s) {
-  int m = s.edge_margin > 40 ? 40 : s.edge_margin;
-  return (float)(233 - 4 - m);
-}
+inline int edge_margin_px(const Settings &s) { return s.edge_margin > 40 ? 40 : s.edge_margin; }
+// Radius of a Moon that fills the screen but for the edge margin. The 4 px taken off the 233 px
+// half-width keep the edge on screen when the pixel shift moves the image 4 px.
+inline float full_disc_radius(const Settings &s) { return (float)(233 - 4 - edge_margin_px(s)); }
 
 }  // namespace sky
